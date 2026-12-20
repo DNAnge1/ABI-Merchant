@@ -70,7 +70,7 @@ export function ListenGuideButton(props: { onOpen: () => void }) {
     <button
       type="button"
       onClick={props.onOpen}
-      className="self-start rounded-lg px-3.5 py-2 text-[13px] font-semibold bg-[var(--warn)] text-[#1a1404] hover:brightness-110"
+      className="shrink-0 rounded-lg px-2.5 py-1 text-[12px] font-semibold bg-[var(--warn)] text-[#1a1404] hover:brightness-110"
       data-listen-guide-button
     >
       Guide

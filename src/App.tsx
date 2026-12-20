@@ -2849,6 +2849,7 @@ export default function App() {
                   RED {displayRed}%
                 </span>
               )}
+              <ListenGuideButton onOpen={() => setListenGuideOpen(true)} />
             </div>
 
             {!mapModeAcknowledged && (
@@ -2861,9 +2862,6 @@ export default function App() {
               />
             )}
 
-            <div className="flex flex-wrap items-center gap-2">
-              <ListenGuideButton onOpen={() => setListenGuideOpen(true)} />
-            </div>
             <ListenGuideOverlay
               open={listenGuideOpen}
               onClose={() => setListenGuideOpen(false)}

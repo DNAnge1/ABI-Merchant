@@ -44,17 +44,23 @@ function SizeCard(props: { group: SizeGroup }) {
           </p>
         </div>
         <div className="text-right">
-          <div
-            className={[
-              'text-2xl font-bold tabular-nums leading-none',
-              group.redPct > 0 ? 'text-[var(--mythic)]' : 'text-[var(--muted)]',
-            ].join(' ')}
-          >
-            {group.redPct}%
-          </div>
-          <div className="text-[9px] uppercase tracking-wide text-[var(--mythic-gold)] font-semibold">
-            Red chance
-          </div>
+          {group.redPct > 0 ? (
+            <>
+              <div className="text-2xl font-bold tabular-nums leading-none text-[var(--mythic)]">
+                {group.redPct}%
+              </div>
+              <div className="text-[9px] uppercase tracking-wide text-[var(--mythic-gold)] font-semibold">
+                Red chance
+              </div>
+            </>
+          ) : (
+            <>
+              <div className="text-[11px] font-semibold text-[var(--muted)]" data-size-no-reds>
+                No reds
+              </div>
+              <div className="text-[9px] tabular-nums text-[var(--muted)]">{group.redPct}%</div>
+            </>
+          )}
         </div>
       </header>
 
@@ -137,95 +143,120 @@ export function SizeGroupedResults(props: {
       ? props.redChancePercent
       : redLikelihoodPercent(props.items);
 
-  return (
-    <section className="flex flex-col gap-3" aria-live="polite" data-tactical-result="phase12">
-      <div
-        className={[
-          'rounded border px-3 py-3',
-          overallRed > 0
-            ? 'border-[var(--mythic)]/50 bg-gradient-to-r from-[#2a1014] to-[var(--bg-elevated)]'
-            : 'border-[var(--border)] bg-[var(--bg-elevated)]',
-        ].join(' ')}
-      >
-        <div className="flex flex-wrap items-start justify-between gap-3">
-          <div>
-            <p className="m-0 text-[10px] uppercase tracking-wider text-[var(--muted)]">
-              {props.modeLabel || 'Match'} · Sound ID {props.soundId}
-              {props.matchKind ? ` · ${props.matchKind}` : ''}
-              {props.lowConfidence ? ' · best guess' : ''}
-            </p>
-            {props.lowConfidence && (
-              <span
-                className="inline-block mt-1 rounded px-2 py-0.5 text-[10px] font-semibold uppercase tracking-wide border border-[var(--warn)]/50 bg-[var(--warn)]/10 text-[var(--warn)]"
-                data-badge="low-confidence"
-              >
-                Low Confidence / Best Guess
-              </span>
-            )}
-            <div className="mt-1 flex flex-wrap items-end gap-5">
-              <div data-metric="red-chance">
-                <div
-                  className={[
-                    'text-3xl font-bold tabular-nums leading-none',
-                    overallRed > 0 ? 'text-[var(--mythic)]' : 'text-[var(--muted)]',
-                  ].join(' ')}
-                >
-                  {overallRed}%
-                </div>
-                <div className="mt-1 text-[11px] font-semibold uppercase tracking-wide text-[var(--mythic-gold)]">
-                  Red Chance
-                </div>
-                <p className="m-0 mt-0.5 text-[10px] text-[var(--muted)]">
-                  {props.items.filter((i) => i.rarity >= 6).length} of {props.items.length} items
-                  across {groups.length} size group{groups.length === 1 ? '' : 's'}
-                </p>
-              </div>
-              {props.matchConfidence != null && (
-                <div>
-                  <div className="text-2xl font-semibold tabular-nums text-[var(--accent)] leading-none">
-                    {props.matchConfidence}%
-                  </div>
-                  <div className="mt-1 text-[11px] text-[var(--muted)]">Audio match</div>
-                </div>
-              )}
-            </div>
-          </div>
-          {props.onClear && (
-            <button
-              type="button"
-              onClick={props.onClear}
-              className="text-[11px] text-[var(--accent)] hover:underline"
+  const redSummary = (
+    <div
+      className={[
+        'rounded border px-3 py-3',
+        overallRed > 0
+          ? 'border-[var(--mythic)]/50 bg-gradient-to-r from-[#2a1014] to-[var(--bg-elevated)]'
+          : 'border-[var(--border)] bg-[var(--bg-elevated)]',
+      ].join(' ')}
+    >
+      <div className="flex flex-wrap items-start justify-between gap-3">
+        <div>
+          <p className="m-0 text-[10px] uppercase tracking-wider text-[var(--muted)]">
+            {props.modeLabel || 'Match'} · Sound ID {props.soundId}
+            {props.matchKind ? ` · ${props.matchKind}` : ''}
+            {props.lowConfidence ? ' · best guess' : ''}
+          </p>
+          {props.lowConfidence && (
+            <span
+              className="inline-block mt-1 rounded px-2 py-0.5 text-[10px] font-semibold uppercase tracking-wide border border-[var(--warn)]/50 bg-[var(--warn)]/10 text-[var(--warn)]"
+              data-badge="low-confidence"
             >
-              Clear result
-            </button>
+              Low Confidence / Best Guess
+            </span>
           )}
-        </div>
-
-        {props.altMatches && props.altMatches.length > 1 && (
-          <div className="mt-3 flex flex-wrap gap-1.5 items-center" data-ranked-candidates>
-            <span className="text-[10px] text-[var(--muted)]">Also close:</span>
-            {props.altMatches.slice(1, 6).map((m) => (
-              <button
-                key={m.soundId}
-                type="button"
-                onClick={() => props.onPickAlt?.(m.soundId)}
-                className="rounded px-2 py-0.5 text-[10px] border border-[var(--border)] hover:border-[var(--accent)]"
-              >
-                #{m.soundId} {m.confidence}%
-              </button>
-            ))}
+          <div className="mt-1 flex flex-wrap items-end gap-5">
+            <div data-metric="red-chance">
+              {overallRed > 0 ? (
+                <>
+                  <div className="text-3xl font-bold tabular-nums leading-none text-[var(--mythic)]">
+                    {overallRed}%
+                  </div>
+                  <div className="mt-1 text-[11px] font-semibold uppercase tracking-wide text-[var(--mythic-gold)]">
+                    Red Chance
+                  </div>
+                </>
+              ) : (
+                <>
+                  <div
+                    className="text-[15px] font-semibold leading-snug text-[var(--text)]"
+                    data-no-reds
+                  >
+                    No reds in this sound group
+                  </div>
+                  <div className="mt-1 text-[11px] tabular-nums text-[var(--muted)]">
+                    {overallRed}% Red Chance
+                  </div>
+                </>
+              )}
+              <p className="m-0 mt-0.5 text-[10px] text-[var(--muted)]">
+                {props.items.filter((i) => i.rarity >= 6).length} of {props.items.length} items
+                across {groups.length} size group{groups.length === 1 ? '' : 's'}
+              </p>
+            </div>
+            {props.matchConfidence != null && (
+              <div>
+                <div className="text-2xl font-semibold tabular-nums text-[var(--accent)] leading-none">
+                  {props.matchConfidence}%
+                </div>
+                <div className="mt-1 text-[11px] text-[var(--muted)]">Audio match</div>
+              </div>
+            )}
           </div>
+        </div>
+        {props.onClear && (
+          <button
+            type="button"
+            onClick={props.onClear}
+            className="text-[11px] text-[var(--accent)] hover:underline"
+          >
+            Clear result
+          </button>
         )}
       </div>
 
-      {!groups.length ? (
-        <p className="m-0 text-xs text-[var(--muted)]">No items mapped to this Sound ID.</p>
-      ) : (
-        <div className="grid gap-3 md:grid-cols-2 xl:grid-cols-3">
-          {groups.map((g) => (
-            <SizeCard key={g.size} group={g} />
+      {props.altMatches && props.altMatches.length > 1 && (
+        <div className="mt-3 flex flex-wrap gap-1.5 items-center" data-ranked-candidates>
+          <span className="text-[10px] text-[var(--muted)]">Also close:</span>
+          {props.altMatches.slice(1, 6).map((m) => (
+            <button
+              key={m.soundId}
+              type="button"
+              onClick={() => props.onPickAlt?.(m.soundId)}
+              className="rounded px-2 py-0.5 text-[10px] border border-[var(--border)] hover:border-[var(--accent)]"
+            >
+              #{m.soundId} {m.confidence}%
+            </button>
           ))}
         </div>
+      )}
+    </div>
+  );
+
+  const tiles = !groups.length ? (
+    <p className="m-0 text-xs text-[var(--muted)]">No items mapped to this Sound ID.</p>
+  ) : (
+    <div className="grid gap-3 md:grid-cols-2 xl:grid-cols-3" data-manual-item-tiles>
+      {groups.map((g) => (
+        <SizeCard key={g.size} group={g} />
+      ))}
+    </div>
+  );
+
+  return (
+    <section className="flex flex-col gap-3" aria-live="polite" data-tactical-result="phase12">
+      {overallRed > 0 ? (
+        <>
+          {redSummary}
+          {tiles}
+        </>
+      ) : (
+        <>
+          {tiles}
+          {redSummary}
+        </>
       )}
     </section>
   );

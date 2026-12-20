@@ -26,12 +26,13 @@ If the link 404s, the latest merge may still be deploying — wait a minute and 
 
 ### 2. Share game audio
 
-1. On the Start Scan screen, click **Start Listening**.
-2. In Chrome/Edge’s share dialog:
+1. On first Listen, set **Map / Mode** (or **Any map** to skip), then follow the share-audio card.
+2. Click **Start Listening**.
+3. In Chrome/Edge’s share dialog:
    - Prefer the **Window** tab → **Arena Breakout: Infinite**
    - Turn **Share audio** / **Also share system audio** **on**
    - Avoid sharing the whole desktop unless window share has no audio
-3. Click **At Shop** when you are at the Field Merchant.
+4. Tap **At Shop** on the circle when you are at the Field Merchant, then **Start Moving Item**.
 
 **Cleaner locks**
 
@@ -42,7 +43,7 @@ If the link 404s, the latest merge may still be deploying — wait a minute and 
 
 ### 3. Set raid context (Map / Mode + cargo)
 
-Use the sticky **Raid context** bar:
+Use the **Raid context** Map / Mode control (it stays below the live circle, not sticky):
 
 | Control | What it does |
 |---|---|
@@ -50,7 +51,7 @@ Use the sticky **Raid context** bar:
 | **Cargo type** | Mystery Cargo, Tools, etc. |
 | **Cargo price** | Tooltip Koen price on the box |
 
-Leave **Any** if you are unsure — sound matching still works; EV/payback is more accurate when type + price are set.
+The first Listen visit asks for Map / Mode so Red Chance matches the raid. **Any map** is an explicit skip — sound matching still works; EV/payback is more accurate when type + price are set. Last map/mode is remembered.
 
 ### 4. Read the result card
 
@@ -69,7 +70,7 @@ Size checkboxes only list sizes in the locked sound group. Wrong size → 0% / e
 
 ## Manual Mode
 
-Use when you do not want display capture: pick filters + a Sound ID from the board and audition pickup samples. Same raid context filters apply.
+Use when you do not want display capture: pick filters + a Sound ID from the board and audition pickup samples. Match the pickup you hear when you drag cargo. Same raid context filters apply.
 
 ---
 
@@ -81,7 +82,7 @@ Shipped **in this repo** for GitHub Pages — **no live CDN calls required** for
 |---|---|---|
 | Item catalog + pools | `src/data/merchantData.json` | Sounds, items, profiles, mapModes, weighted pools |
 | Fingerprints | `src/data/fingerprints.json` | Matcher templates |
-| Pickup/drop audio | `public/sounds/*.ogg` | 76 files |
+| Pickup/drop catalog audio | `public/sounds/*.ogg` | 76 files (live matching uses pickup only) |
 | Item thumbnails | `public/icons/{id}.png` | 189 PNGs (mirrored from the public explorer CDN at extract time) |
 
 `iconRemote` in JSON is **maintainer-only** (re-download source). The UI loads **local** `/icons/…` via Vite `base` (`assetUrl`).

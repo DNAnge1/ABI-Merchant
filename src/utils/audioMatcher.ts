@@ -2258,6 +2258,16 @@ export class AudioMatcher {
     return this.captureSource;
   }
 
+  /** Held display/mic stream. Size scan reads the existing video track from here. */
+  getStream() {
+    return this.stream;
+  }
+
+  /** Burst-relative ms of the last clean pickup onset, or 0 if none yet. */
+  getBurstLastCleanOnsetAt() {
+    return this.burstLastCleanOnsetAt;
+  }
+
   /** True while a MediaStream + analyser graph is still held (even if listening paused). */
   hasActiveCapture() {
     return !!(this.stream && this.analyser && this.ctx);

@@ -63,6 +63,8 @@ After a lock (or best guess):
 
 Size checkboxes only list sizes in the locked sound group. Wrong size → 0% / excluded; remaining % are redistributed.
 
+Optional **Size scan** (off by default, under development) can screenshot the share video on pickup and guess a size. The result card shows **Review size** and marks items that do not match. Size stays on Any and every candidate stays visible. Mic/loopback and black fullscreen shares skip the scan.
+
 👍 / 👎 / Skip help calibration (optional). Votes also sync in the background to a Cloudflare Worker for community accuracy stats; localStorage still works if the Worker is offline.
 
 ---

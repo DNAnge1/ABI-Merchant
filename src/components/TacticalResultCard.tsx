@@ -35,11 +35,23 @@ export function sortHudItems(items: ScoredItem[]): ScoredItem[] {
   );
 }
 
+function OutsizeLabel() {
+  return (
+    <div
+      className="mt-0.5 text-[9px] font-semibold leading-tight text-[var(--mythic)]"
+      data-outsize-size
+    >
+      Outsize size suggestion
+    </div>
+  );
+}
+
 function HudTile(props: {
   item: ScoredItem;
   hideImages?: boolean;
   lockedHighlight?: boolean;
   compact?: boolean;
+  outsize?: boolean;
 }) {
   const hue = rarityHue(props.item);
   const src = props.hideImages ? null : itemImage(props.item);
@@ -48,8 +60,10 @@ function HudTile(props: {
   const box = props.compact
     ? 'w-[4.5rem] h-[4.5rem]'
     : 'w-[5.75rem] h-[5.75rem] sm:w-[6.5rem] sm:h-[6.5rem]';
+  const wrap = props.compact ? 'w-[4.5rem]' : 'w-[5.75rem] sm:w-[6.5rem]';
 
   return (
+    <div className={wrap}>
     <article
       className={[
         'relative overflow-hidden rounded-md border bg-[#0a0c10]/90',
@@ -63,6 +77,7 @@ function HudTile(props: {
       title={`${props.item.name} · ${formatPct(pct)} · ${formatPrice(props.item.contactPrice)}`}
       data-hud-tile
       data-rarity={hue}
+      data-item-size={props.item.size}
     >
       {src ? (
         <img
@@ -111,10 +126,12 @@ function HudTile(props: {
         )}
       </div>
     </article>
+    {props.outsize ? <OutsizeLabel /> : null}
+    </div>
   );
 }
 
-function SideRow(props: { item: ScoredItem; lockedHighlight?: boolean }) {
+function SideRow(props: { item: ScoredItem; lockedHighlight?: boolean; outsize?: boolean }) {
   const hue = rarityHue(props.item);
   const bar =
     hue === 'red'
@@ -139,6 +156,7 @@ function SideRow(props: { item: ScoredItem; lockedHighlight?: boolean }) {
           {props.item.size}
           {props.item.contactPrice > 0 ? ` · ${formatPrice(props.item.contactPrice)}` : ''}
         </div>
+        {props.outsize ? <OutsizeLabel /> : null}
       </div>
       <div className="text-[12px] font-bold tabular-nums text-white shrink-0">
         {formatPct(props.item.displayPct)}
@@ -197,9 +215,13 @@ export function TacticalResultCard(props: {
   livePreview?: boolean;
   /** Size / price filter pills rendered inside the card */
   pills?: ReactNode;
+  /** Guessed inventory size for review only — does not filter the pool. */
+  guessedSize?: string | null;
   children?: ReactNode;
 }) {
   const sorted = sortHudItems(props.items);
+  const guessedSize = props.guessedSize || null;
+  const isOutsize = (size: string) => !!guessedSize && size !== guessedSize;
   const isolatedLock = props.isolatedItem === true && !props.lowConfidence;
   const alone = isolatedLock && sorted.length === 1;
   const redChance = props.redChancePercent;
@@ -307,6 +329,15 @@ export function TacticalResultCard(props: {
         </div>
       </header>
 
+      {guessedSize ? (
+        <div
+          className="mb-3 rounded border border-[var(--mythic)]/55 bg-[var(--mythic)]/12 px-2.5 py-1.5 text-[13px] font-bold text-[var(--mythic)]"
+          data-review-size={guessedSize}
+        >
+          Review size: {guessedSize}
+        </div>
+      ) : null}
+
       {props.pills && (
         <div className="mb-3 pb-3 border-b border-white/8" data-card-pills>
           {props.pills}
@@ -321,6 +352,7 @@ export function TacticalResultCard(props: {
             item={{ ...sorted[0], displayPct: 100 }}
             hideImages={props.hideImages}
             lockedHighlight
+            outsize={isOutsize(sorted[0].size)}
           />
         </div>
       ) : (
@@ -345,6 +377,7 @@ export function TacticalResultCard(props: {
                 item={item}
                 hideImages={props.hideImages}
                 compact={props.compact}
+                outsize={isOutsize(item.size)}
               />
             ))}
           </div>
@@ -352,7 +385,7 @@ export function TacticalResultCard(props: {
           {!props.compact && (
             <ul className="m-0 p-0 list-none border-l border-white/8 pl-3 min-w-0 hidden lg:block">
               {sorted.slice(0, 10).map((item) => (
-                <SideRow key={item.id} item={item} />
+                <SideRow key={item.id} item={item} outsize={isOutsize(item.size)} />
               ))}
               {sorted.length > 10 && (
                 <li className="text-[10px] text-[var(--muted)] pt-1">
@@ -367,7 +400,7 @@ export function TacticalResultCard(props: {
       {showGrid && !alone && !props.compact && (
         <ul className="m-0 mt-3 p-0 list-none lg:hidden border-t border-white/8 pt-2">
           {sorted.slice(0, 6).map((item) => (
-            <SideRow key={item.id} item={item} />
+            <SideRow key={item.id} item={item} outsize={isOutsize(item.size)} />
           ))}
         </ul>
       )}

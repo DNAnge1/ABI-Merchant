@@ -293,6 +293,8 @@ export function LatestLockFeed(props: {
   onPickRanked?: (soundId: number) => void;
   /** Live rolling preview while listening / moving */
   livePreview?: boolean;
+  /** Guessed size for review labels only. Does not change size pills. */
+  guessedSize?: string | null;
 }) {
   const [detailsOpen, setDetailsOpen] = useState(false);
   const [advancedOpen, setAdvancedOpen] = useState(false);
@@ -494,6 +496,7 @@ export function LatestLockFeed(props: {
           expectedValue={ev.expectedValue}
           paybackPercent={ev.paybackPercent}
           pills={pills}
+          guessedSize={props.guessedSize}
         >
           <FeedbackRow
             onThumbsUp={props.livePreview ? undefined : props.onThumbsUp}

@@ -1,5 +1,6 @@
 import type { MonitorSetup } from '../utils/calibrationStore';
 import type { SensitivityLevel } from '../utils/sensitivity';
+import { RecommendedAudioSettings } from './RecommendedAudioSettings';
 import { StepRow, type WizardStep } from './StepRow';
 export type AutoSettings = {
   soundAlerts: boolean;
@@ -189,6 +190,8 @@ export function AutoWizard(props: {
             to tweak.
           </p>
 
+          <RecommendedAudioSettings />
+
           <button
             type="button"
             onClick={() => {
@@ -249,7 +252,8 @@ function applySuggestedSettings(
     useTts: false,
     hideImages: false,
     focusGuard: !isMulti,
-    // Leave calibrationDebug / troubleshootMode as-is — opt-in via Advanced only.
+    // Suggested path is normal play. Troubleshoot stays off unless Advanced turns it on.
+    troubleshootMode: false,
   });
 }
 

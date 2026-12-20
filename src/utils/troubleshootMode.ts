@@ -19,12 +19,10 @@ export function isTroubleshootModeFromUrl(): boolean {
 
 export function readTroubleshootModePref(): boolean {
   if (typeof window === 'undefined') return false;
-  if (isTroubleshootModeFromUrl()) return true;
-  try {
-    return localStorage.getItem(TROUBLESHOOT_MODE_STORAGE_KEY) === '1';
-  } catch {
-    return false;
-  }
+  // Default player path is always off. A leftover localStorage flag must not
+  // turn Troubleshoot on after refresh — the player has to opt in this visit.
+  // Testers can still open with ?troubleshoot=1 or ?dryrun=1.
+  return isTroubleshootModeFromUrl();
 }
 
 export function writeTroubleshootModePref(on: boolean) {

@@ -44,6 +44,27 @@ body {
     var(--bg);
 }
 
+/* Troubleshoot dry-run: whole GUI turns yellow so it cannot look like normal play. */
+html.troubleshoot-theme,
+html.troubleshoot-theme body {
+  --bg: #1a1608;
+  --bg-elevated: #241e0c;
+  --bg-panel: #2c2410;
+  --border: #6b5420;
+  --text: #fff4d6;
+  --muted: #d4bc7a;
+  --accent: #f0c14a;
+  --accent-dim: #8a6a12;
+  --listening: #f0c14a;
+}
+
+html.troubleshoot-theme body {
+  background:
+    radial-gradient(1200px 500px at 10% -10%, #3a2e0c 0%, transparent 55%),
+    radial-gradient(900px 400px at 90% 0%, #3a2808 0%, transparent 50%),
+    var(--bg);
+}
+
 button {
   font: inherit;
 }

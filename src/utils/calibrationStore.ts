@@ -36,6 +36,7 @@ export interface CalibrationStoreFile {
   schemaVersion: typeof CALIBRATION_SCHEMA_VERSION;
   exportedAt: string;
   sessionId: string;
+  appVersion: string;
   events: CalibrationEvent[];
   /** Reserved for a future remote DB sync cursor */
   sync?: { lastPushedId?: string; backend?: string };
@@ -76,6 +77,7 @@ function saveRaw(events: CalibrationEvent[]) {
     schemaVersion: CALIBRATION_SCHEMA_VERSION,
     exportedAt: new Date().toISOString(),
     sessionId: events[0]?.sessionId || '',
+    appVersion: typeof __APP_VERSION__ === 'string' ? __APP_VERSION__ : 'unknown',
     events,
   };
   localStorage.setItem(CALIBRATION_STORAGE_KEY, JSON.stringify(payload));
@@ -128,6 +130,7 @@ export function exportCalibrationJson(sessionId: string): string {
     schemaVersion: CALIBRATION_SCHEMA_VERSION,
     exportedAt: new Date().toISOString(),
     sessionId,
+    appVersion: typeof __APP_VERSION__ === 'string' ? __APP_VERSION__ : 'unknown',
     events: loadRaw(),
     sync: { backend: 'localStorage' },
   };

@@ -34,7 +34,7 @@ function stepFromStatus(
         step: 1,
         detail:
           mode === 'automatic'
-            ? detail || 'Set monitor/scan style, verify audio, then Start Listening'
+            ? detail || 'Set settings, verify audio, then Start Listening'
             : detail || 'Manual Mode — filters + sound board',
       };
   }

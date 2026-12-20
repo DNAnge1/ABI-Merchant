@@ -1,4 +1,4 @@
-export type WizardStep = 'monitors' | 'settings' | 'listen';
+export type WizardStep = 'settings' | 'listen';
 
 export function StepRow(props: {
   step: WizardStep;
@@ -7,7 +7,6 @@ export function StepRow(props: {
   backLabel: string;
 }) {
   const steps: { id: WizardStep; label: string }[] = [
-    { id: 'monitors', label: 'Monitors' },
     { id: 'settings', label: 'Settings' },
     { id: 'listen', label: 'Listen' },
   ];

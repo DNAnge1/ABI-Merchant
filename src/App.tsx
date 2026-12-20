@@ -6,7 +6,6 @@ import { AudioVerifyPanel, playTestTone } from './components/AudioVerifyPanel';
 import { ManualFilters } from './components/ManualFilters';
 import { SoundBoard, type SoundProfile } from './components/SoundBoard';
 import { SizeGroupedResults } from './components/SizeGroupedResults';
-import { buildSlotFromMatch, type SessionSlot } from './components/ContinuousGrid';
 import {
   BurstCaptureControls,
   SessionErrorChip,
@@ -34,19 +33,16 @@ import {
 import { SuggestionsModal } from './components/SuggestionsModal';
 import { StatsPage } from './components/StatsPage';
 import { MapModePoolsPage } from './components/MapModePoolsPage';
-import type { SingleLoopPhase } from './components/SingleItemLoop';
 import {
   analyserFftSize,
   AudioMatcher,
   filterItemsByCargo,
   matchSpectrumAgainstFingerprints,
-  MULTI_SPIKE_TARGET_N,
   type FingerprintsFile,
   type MatcherStatus,
   type MatchPayload,
   type MatchResult,
   type MerchantItem,
-  type MultiScanProgress,
 } from './utils/audioMatcher';
 import {
   runBrowserAnalyserSelftest,
@@ -75,8 +71,6 @@ import {
   downloadCalibrationJson,
   listCalibrationEvents,
   newSessionId,
-  type MonitorSetup,
-  type ScanStyle,
 } from './utils/calibrationStore';
 import {
   buildMissReport,
@@ -146,6 +140,8 @@ const raidProfiles = ((merchantData as { profiles?: RaidProfileMeta[] }).profile
   []) as RaidProfileMeta[];
 const ALL_SOUND_IDS = sounds.map((s) => s.soundId).sort((a, b) => a - b);
 
+type SingleLoopPhase = 'ready' | 'locked';
+
 const IDLE_VERIFY: VerifyState = {
   phase: 'idle',
   message: '',
@@ -180,9 +176,8 @@ export default function App() {
     | 'stats'
     | 'pools'
   >('entry');
-  const [wizardStep, setWizardStep] = useState<WizardStep>('monitors');
-  const [monitorSetup, setMonitorSetup] = useState<MonitorSetup | null>(null);
-  const [scanStyle, setScanStyle] = useState<ScanStyle>('single');
+  const [wizardStep, setWizardStep] = useState<WizardStep>('settings');
+  const [scanReady, setScanReady] = useState(false);
   const [hideImages, setHideImages] = useState(false);
   const [focusGuard, setFocusGuard] = useState(true);
   const [onlyRed, setOnlyRed] = useState(false);
@@ -234,16 +229,8 @@ export default function App() {
   const [atShop, setAtShop] = useState(false);
   const [recordingMove, setRecordingMove] = useState(false);
   const [shopCalibrating, setShopCalibrating] = useState(false);
-  const [multiArmed, setMultiArmed] = useState(false);
-  const [multiProgress, setMultiProgress] = useState<MultiScanProgress>({
-    spikeCount: 0,
-    targetN: MULTI_SPIKE_TARGET_N,
-    phase: 'idle',
-  });
-  const multiProgressRef = useRef(multiProgress);
-  multiProgressRef.current = multiProgress;
   const [shopToast, setShopToast] = useState<string | null>(null);
-  /** Multi identify-fail toast stays until next lock / dismiss / leave shop */
+  /** Identify-fail toast stays until next lock / dismiss / leave shop */
   const [shopToastSticky, setShopToastSticky] = useState(false);
   const shopToastStickyRef = useRef(false);
   shopToastStickyRef.current = shopToastSticky;
@@ -273,16 +260,14 @@ export default function App() {
   const [locked, setLocked] = useState<LockedScan | null>(null);
   /** After 👍 Correct on a Final lock — thank-you, keep card, leave capture alone. */
   const [lockThanks, setLockThanks] = useState(false);
-  /** Live rolling peek while Start Moving / Multi burst (~250ms pcm300). */
+  /** Live rolling peek while Start Moving (~250ms pcm300). */
   const [livePreview, setLivePreview] = useState<LockedScan | null>(null);
   /**
    * Onset-anchored consensus for live narrowing:
    * sticky within one click + confidence-weighted votes across clean onsets.
    */
   const liveConsensusRef = useRef<LiveConsensusState>(emptyLiveConsensus());
-  const [slots, setSlots] = useState<SessionSlot[]>([]);
   const [missOpen, setMissOpen] = useState(false);
-  const [missTarget, setMissTarget] = useState<'locked' | string | null>(null);
   const [statsTick, setStatsTick] = useState(0);
   const [floatOverlay, setFloatOverlay] = useState(false);
   const [sessionId] = useState(() => newSessionId());
@@ -327,16 +312,12 @@ export default function App() {
   const matcherRef = useRef<AudioMatcher | null>(null);
   const verifyCleanupRef = useRef<(() => void) | null>(null);
   const pipRef = useRef<PipHandle | null>(null);
-  const scanStyleRef = useRef(scanStyle);
-  const monitorRef = useRef<MonitorSetup>(monitorSetup ?? 'dual');
   const matchHandlerRef = useRef<(payload: MatchPayload) => void>(() => undefined);
   const finishLockedRef = useRef<(feedback: 'up' | 'down' | 'skip') => void>(() => undefined);
   const singlePhaseRef = useRef(singlePhase);
   const lockedRef = useRef<LockedScan | null>(null);
   /** Bumped on Stop & Match so in-flight live peek ticks cannot overwrite the Final card. */
   const stopLockGenRef = useRef(0);
-  scanStyleRef.current = scanStyle;
-  monitorRef.current = monitorSetup ?? 'dual';
   singlePhaseRef.current = singlePhase;
   lockedRef.current = locked;
 
@@ -406,8 +387,7 @@ export default function App() {
     const missDemo = params.get('missDemo') === '1';
     if (!catchDemo && !missDemo) return;
     setMode('automatic');
-    setMonitorSetup('single');
-    setScanStyle('single');
+    setScanReady(true);
     setShellScreen('listen');
     setWizardStep('listen');
     const demoIds = [8, 14, 2];
@@ -446,7 +426,6 @@ export default function App() {
       isolatedItem: pool.isolatedItem,
     });
     if (missDemo) {
-      setMissTarget('locked');
       setMissOpen(true);
       setSinglePhase('locked');
     }
@@ -458,8 +437,7 @@ export default function App() {
     const params = new URLSearchParams(window.location.search);
     if (params.get('verifyErrorDemo') !== '1') return;
     setMode('automatic');
-    setMonitorSetup('single');
-    setScanStyle('single');
+    setScanReady(true);
     setShellScreen('listen');
     setWizardStep('listen');
     setStatus('error');
@@ -482,8 +460,7 @@ export default function App() {
     const params = new URLSearchParams(window.location.search);
     if (params.get('liveStickyDemo') !== '1') return;
     setMode('automatic');
-    setMonitorSetup('single');
-    setScanStyle('single');
+    setScanReady(true);
     setShellScreen('listen');
     setWizardStep('listen');
     setCapturing(true);
@@ -583,9 +560,7 @@ export default function App() {
     const tick = () => {
       // Final lock wins — never let a stale peek resurrect Live Peek.
       if (tickGen !== stopLockGenRef.current) return;
-      const multi =
-        scanStyleRef.current === 'continuous' && monitorRef.current === 'dual';
-      if (!multi && lockedRef.current && singlePhaseRef.current === 'locked') {
+      if (lockedRef.current && singlePhaseRef.current === 'locked') {
         return;
       }
       const matcher = matcherRef.current;
@@ -684,13 +659,7 @@ export default function App() {
 
       // Re-check after async-ish work: Stop may have locked while we scored.
       if (tickGen !== stopLockGenRef.current) return;
-      const multiAfter =
-        scanStyleRef.current === 'continuous' && monitorRef.current === 'dual';
-      if (
-        !multiAfter &&
-        lockedRef.current &&
-        singlePhaseRef.current === 'locked'
-      ) {
+      if (lockedRef.current && singlePhaseRef.current === 'locked') {
         return;
       }
 
@@ -777,8 +746,8 @@ export default function App() {
       appendCalibrationEvent({
         sessionId,
         appMode: mode,
-        monitorSetup: monitorRef.current,
-        scanStyle: scanStyleRef.current,
+        monitorSetup: 'single',
+        scanStyle: 'single',
         predictedSoundId: opts.predicted.soundId,
         predictedConfidence: opts.predicted.confidence,
         predictedRedPct: opts.redPct,
@@ -928,7 +897,7 @@ export default function App() {
       void alertForMatch({
         soundId: pool.primary.soundId,
         redPct: pool.redChancePercent,
-        enabled: monitorRef.current === 'single' && soundAlerts && !opts.lowConfidence,
+        enabled: soundAlerts && !opts.lowConfidence,
         useTts: useTts,
       });
 
@@ -976,10 +945,7 @@ export default function App() {
         redChancePercent: pool.redChancePercent,
       });
 
-      // Multi keeps recordingMove true (re-arms after cooldown); single stops.
-      if (!(scanStyleRef.current === 'continuous' && monitorRef.current === 'dual')) {
-        setRecordingMove(false);
-      }
+      setRecordingMove(false);
 
       if (mode === 'manual') {
         setManualSoundId(lockedScan.match.soundId);
@@ -988,23 +954,7 @@ export default function App() {
         return;
       }
 
-      if (scanStyleRef.current === 'continuous' && monitorRef.current === 'dual') {
-        matcherRef.current?.setListeningPaused(false);
-        setSlots((prev) =>
-          [
-            buildSlotFromMatch(lockedScan.match, items, {
-              lowConfidence: pool.lowConfidence,
-              redChancePercent: pool.redChancePercent,
-              rankedCandidates: pool.candidates,
-              isolatedItem: pool.isolatedItem,
-            }),
-            ...prev,
-          ].slice(0, 48),
-        );
-        return;
-      }
-
-      // Style A — show result; keep MediaStream + At Shop (Next resumes burst).
+      // Show result; keep MediaStream + At Shop (Next resumes burst).
       matcherRef.current?.setListeningPaused(true);
       setSinglePhase('locked');
       setLockThanks(false);
@@ -1213,7 +1163,6 @@ export default function App() {
           setCapturing(false);
           setCaptureSource(null);
           setRecordingMove(false);
-          setMultiArmed(false);
           setAtShop(false);
           if (detail) pushSessionErrorRef.current(detail);
           if (
@@ -1227,32 +1176,6 @@ export default function App() {
         }
       },
       onMatch: (payload) => matchHandlerRef.current(payload),
-      onMultiProgress: (p) => {
-        setMultiProgress(p);
-        setMultiArmed(p.phase !== 'idle');
-        if (!p.detail) return;
-        const failLike =
-          /ambiguous|weak match|no fingerprint|failed|error|reject|too quiet|need ≥/i.test(
-            p.detail,
-          );
-        const rearmIdle =
-          p.phase === 'armed' && /Ready for next cargo/i.test(p.detail);
-        if (failLike) {
-          setShopToastSticky(true);
-          setShopToast(p.detail);
-          pushSessionErrorRef.current(p.detail);
-          return;
-        }
-        // Don't wipe a sticky fail with a brief "Ready for next cargo" flash.
-        if (rearmIdle && shopToastStickyRef.current) {
-          setShopToast(
-            (prev) =>
-              `${prev ?? 'Identify failed — try again'}\n——\n${p.detail}`,
-          );
-          return;
-        }
-        if (!shopToastStickyRef.current) setShopToast(p.detail);
-      },
     });
     matcher.setCandidates(ALL_SOUND_IDS);
     matcher.setTroubleshootMode(readTroubleshootModePref());
@@ -1293,10 +1216,9 @@ export default function App() {
     if (!demo) return;
     if (demo === 'shop' || demo === 'shop-record') {
       setMode('automatic');
+      setScanReady(true);
       setShellScreen('listen');
       setWizardStep('listen');
-      setMonitorSetup('dual');
-      setScanStyle('single');
       setCapturing(true);
       setAtShop(demo === 'shop-record' || demo === 'shop');
       setRecordingMove(demo === 'shop-record');
@@ -1313,8 +1235,9 @@ export default function App() {
     }
     if (demo === 'raid') {
       setMode('automatic');
+      setScanReady(true);
       setShellScreen('listen');
-      setMonitorSetup('single');
+      setWizardStep('listen');
       setCapturing(true);
       setAtShop(false);
       setRecordingMove(false);
@@ -1324,10 +1247,9 @@ export default function App() {
     }
     if (demo === 'lock' || demo === 'grid') {
       setMode('automatic');
+      setScanReady(true);
       setShellScreen('listen');
       setWizardStep('listen');
-      setMonitorSetup(demo === 'grid' ? 'dual' : 'single');
-      setScanStyle(demo === 'grid' ? 'continuous' : 'single');
       const soundId = demo === 'grid' ? 28 : 32;
       const resultItems = items.filter((i) => i.soundId === soundId);
       const redPct = redLikelihoodPercent(resultItems);
@@ -1340,36 +1262,21 @@ export default function App() {
         spectrumVector: new Array(32).fill(0.1),
         capturedCentroid: 2800,
       };
-      if (demo === 'lock') {
-        setCapturing(true);
-        setSinglePhase('locked');
-        const demoPool = buildBestGuessPool([match], items, { lowConfidence: false });
-        setLocked({
-          match,
-          alt: [match],
-          spectrumVector: match.spectrumVector!,
-          capturedCentroid: 2800,
-          redPct,
-          redChancePercent: demoPool?.redChancePercent ?? redPct,
-          resultItems,
-          lowConfidence: false,
-          rankedCandidates: demoPool?.candidates ?? [],
-          isolatedItem: demoPool?.isolatedItem ?? resultItems.length === 1,
-        });
-      } else {
-        setCapturing(true);
-        setSlots([
-          buildSlotFromMatch(match, items),
-          buildSlotFromMatch(
-            { soundId: 6, confidence: 84, kind: 'drop' },
-            items,
-          ),
-          buildSlotFromMatch(
-            { soundId: 14, confidence: 77, kind: 'pickup' },
-            items,
-          ),
-        ]);
-      }
+      setCapturing(true);
+      setSinglePhase('locked');
+      const demoPool = buildBestGuessPool([match], items, { lowConfidence: false });
+      setLocked({
+        match,
+        alt: [match],
+        spectrumVector: match.spectrumVector!,
+        capturedCentroid: 2800,
+        redPct,
+        redChancePercent: demoPool?.redChancePercent ?? redPct,
+        resultItems,
+        lowConfidence: false,
+        rankedCandidates: demoPool?.candidates ?? [],
+        isolatedItem: demoPool?.isolatedItem ?? resultItems.length === 1,
+      });
     }
     if (demo === 'pools') {
       setShellScreen('pools');
@@ -1379,7 +1286,7 @@ export default function App() {
       appendCalibrationEvent({
         sessionId,
         appMode: 'automatic',
-        monitorSetup: 'dual',
+        monitorSetup: 'single',
         scanStyle: 'single',
         predictedSoundId: 32,
         predictedConfidence: 90,
@@ -1389,7 +1296,7 @@ export default function App() {
       appendCalibrationEvent({
         sessionId,
         appMode: 'automatic',
-        monitorSetup: 'dual',
+        monitorSetup: 'single',
         scanStyle: 'single',
         predictedSoundId: 10,
         predictedConfidence: 70,
@@ -1426,39 +1333,17 @@ export default function App() {
   }, [noiseFloor, mode]);
 
   useEffect(() => {
-    matcherRef.current?.setFocusGraceMs(
-      focusGuard && monitorSetup === 'single' ? 1500 : 0,
-    );
-  }, [monitorSetup, focusGuard]);
+    matcherRef.current?.setFocusGraceMs(focusGuard ? 1500 : 0);
+  }, [focusGuard]);
 
   useEffect(() => {
-    matcherRef.current?.setCooldownMs(scanStyle === 'continuous' ? 600 : 900);
-  }, [scanStyle]);
+    matcherRef.current?.setCooldownMs(900);
+  }, []);
 
   useEffect(() => {
     if (!capturing) setCaptureSource(null);
     else setCaptureSource(matcherRef.current?.getCaptureSource() ?? null);
   }, [capturing, status]);
-
-  useEffect(() => {
-    if (monitorSetup === 'single' && scanStyle === 'continuous') {
-      setScanStyle('single');
-    }
-  }, [monitorSetup, scanStyle]);
-
-  // Leaving Dual+Multi disarms continuous spike session.
-  useEffect(() => {
-    if (scanStyle === 'continuous' && monitorSetup === 'dual') return;
-    if (!multiArmed) return;
-    void matcherRef.current?.stopMultiContinuous({ match: false });
-    setMultiArmed(false);
-    setRecordingMove(false);
-    setMultiProgress({
-      spikeCount: 0,
-      targetN: MULTI_SPIKE_TARGET_N,
-      phase: 'idle',
-    });
-  }, [scanStyle, monitorSetup, multiArmed]);
 
   useEffect(() => {
     return () => {
@@ -1481,7 +1366,6 @@ export default function App() {
     });
     setLockThanks(true);
     setMissOpen(false);
-    setMissTarget(null);
     updatePip({
       group: locked.match.soundId,
       confidence: locked.match.confidence,
@@ -1515,7 +1399,6 @@ export default function App() {
     lastLoggedOnsetRef.current = null;
     setSinglePhase('ready');
     setMissOpen(false);
-    setMissTarget(null);
     setShopToastSticky(false);
     stopLockGenRef.current += 1;
     clearRecoveredShareErrors();
@@ -1538,8 +1421,6 @@ export default function App() {
     matcher.setAutoDetectArmed(false);
     matcher.setListeningPaused(false);
 
-    const multi =
-      scanStyleRef.current === 'continuous' && monitorRef.current === 'dual';
     try {
       if (!matcher.isAtShopGate()) {
         setShopCalibrating(true);
@@ -1548,20 +1429,12 @@ export default function App() {
       } else {
         setAtShop(true);
       }
-      if (multi) {
-        // Multi: leave armed path to the user / existing rearm — just clear card.
-        setRecordingMove(matcher.isBurstRecording() || matcher.isMultiContinuousArmed());
-        setStatus('listening');
-        setStatusDetail('Next cargo — Arm Multi / keep scanning.');
-        setShopToast('Next cargo — drag when ready.');
-      } else {
-        clearBurstCapture();
-        await matcher.startItemMoveBurst();
-        setRecordingMove(true);
-        setStatus('capturing');
-        setStatusDetail('Next cargo — drag it; Live Peek updates.');
-        setShopToast('Next cargo — drag it; Live Peek updates.');
-      }
+      clearBurstCapture();
+      await matcher.startItemMoveBurst();
+      setRecordingMove(true);
+      setStatus('capturing');
+      setStatusDetail('Next cargo — drag it; Live Peek updates.');
+      setShopToast('Next cargo — drag it; Live Peek updates.');
       updatePip({ group: 0, confidence: 0, redPct: 0, status: 'Next cargo' });
     } catch (err) {
       const msg = err instanceof Error ? err.message : String(err);
@@ -1816,10 +1689,8 @@ export default function App() {
     setShopCalibrating(false);
     setShopToast(null);
     matcherRef.current?.setSensitivity(sensitivity);
-    matcherRef.current?.setFocusGraceMs(
-      focusGuard && monitorSetup === 'single' ? 1500 : 0,
-    );
-    matcherRef.current?.setCooldownMs(scanStyle === 'continuous' ? 600 : 900);
+    matcherRef.current?.setFocusGraceMs(focusGuard ? 1500 : 0);
+    matcherRef.current?.setCooldownMs(900);
   }
 
   function openCaptureFailure(err: unknown) {
@@ -1861,7 +1732,6 @@ export default function App() {
     liveConsensusRef.current = emptyLiveConsensus();
     setRecordingMove(false);
     setShopCalibrating(false);
-    setMultiArmed(false);
   }
 
   /** Circle Stop Listening: pause analysis + leave capture idle (At Shop off). */
@@ -1971,7 +1841,6 @@ export default function App() {
     setAtShop(false);
     setRecordingMove(false);
     setShopCalibrating(false);
-    setMultiArmed(false);
     setShopToast(null);
     clearBurstCapture();
     setSinglePhase('ready');
@@ -1997,13 +1866,13 @@ export default function App() {
     await stopCapture();
     setStatus('idle');
     if (shellScreen === 'entry' || shellScreen === 'troubleshooting') {
-      if (monitorSetup) {
+      if (scanReady) {
         setShellScreen('listen');
         setWizardStep('listen');
         setMode('automatic');
       } else {
         setShellScreen('wizard');
-        setWizardStep('monitors');
+        setWizardStep('settings');
         setMode('automatic');
         return;
       }
@@ -2017,13 +1886,7 @@ export default function App() {
       if (atShop) {
         await matcherRef.current.setAtShop(false);
         setAtShop(false);
-        setMultiArmed(false);
         setRecordingMove(false);
-        setMultiProgress({
-          spikeCount: 0,
-          targetN: MULTI_SPIKE_TARGET_N,
-          phase: 'idle',
-        });
         setShopToast('Left At Shop — listening paused (raid muted).');
         setShopToastSticky(false);
         return;
@@ -2033,9 +1896,7 @@ export default function App() {
       await matcherRef.current.setAtShop(true);
       setAtShop(true);
       setShopToast(
-        scanStyleRef.current === 'continuous' && monitorRef.current === 'dual'
-          ? 'At Shop ready — Arm Multi scan (counts 2–3 moves → grid).'
-          : 'At Shop ready — use Start Moving Item → Stop & Match (auto-detect off).',
+        'At Shop ready — use Start Moving Item → Stop & Match (auto-detect off).',
       );
     } catch (err) {
       const msg = err instanceof Error ? err.message : String(err);
@@ -2167,12 +2028,11 @@ export default function App() {
       setShopToast('Stop & Match: matcher not ready — Start Listening first.');
       return;
     }
-    const keepMulti = matcherRef.current.isMultiContinuousArmed();
     // Invalidate in-flight live peeks; Final Stop lock owns the result card.
     stopLockGenRef.current += 1;
     setLivePreview(null);
     liveConsensusRef.current = emptyLiveConsensus();
-    setRecordingMove(keepMulti);
+    setRecordingMove(false);
     try {
       const result = await matcherRef.current.stopItemMoveBurst();
       await adoptBurstCaptureSmart(result.captureBlob, result.captureDurationMs);
@@ -2185,7 +2045,6 @@ export default function App() {
       clearRecoveredShareErrors();
       if (!result.ok) {
         setStatus('listening');
-        if (keepMulti) setShopToastSticky(true);
         pushSessionError(result.reason);
         // Phase 2: failed lock still shows ranked best guess when scores exist.
         // Troubleshoot: hard-reject / below-floor always carry matches for HUD.
@@ -2210,13 +2069,7 @@ export default function App() {
         setShopToastSticky(false);
         // Firm lock already applied via onMatch → handleMatchPayload.
       }
-      // Dual+Multi Force Stop & Match: cooldown then wait for next cargo.
-      if (keepMulti && matcherRef.current.isMultiContinuousArmed()) {
-        await matcherRef.current.rearmMultiAfterMatch(result.reason);
-        setRecordingMove(true);
-        return;
-      }
-      // Single: keep MediaStream + At Shop + capturing. Final card stays until
+      // Keep MediaStream + At Shop + capturing. Final card stays until
       // Next item — do not pause/destroy share or force At Shop again (raid risk).
       const keptToast = result.reason;
       const hasFinal = result.ok || result.matches.length > 0;
@@ -2248,52 +2101,6 @@ export default function App() {
     }
   }
 
-  async function handleArmMulti() {
-    if (!matcherRef.current || !capturing) return;
-    if (!atShop) {
-      setShopToast('Click At Shop first, then Arm Multi.');
-      return;
-    }
-    try {
-      setShopCalibrating(false);
-      setShopToast(null);
-      clearBurstCapture();
-      await matcherRef.current.startMultiContinuous();
-      setMultiArmed(true);
-      setRecordingMove(true);
-      setLocked(null);
-      setLivePreview(null);
-    } catch (err) {
-      const msg = err instanceof Error ? err.message : String(err);
-      setStatus('error');
-      setStatusDetail(msg);
-      setShopToast(msg);
-      setMultiArmed(false);
-    } finally {
-      setShopCalibrating(false);
-    }
-  }
-
-  async function handleStopMulti() {
-    if (!matcherRef.current) return;
-    try {
-      await matcherRef.current.stopMultiContinuous({ match: false });
-      setMultiArmed(false);
-      setRecordingMove(false);
-      setMultiProgress({
-        spikeCount: 0,
-        targetN: MULTI_SPIKE_TARGET_N,
-        phase: 'idle',
-      });
-      setShopToast('Multi stopped — still At Shop.');
-      setShopToastSticky(false);
-    } catch (err) {
-      const msg = err instanceof Error ? err.message : String(err);
-      setShopToast(`Stop Multi: ${msg}`);
-      setShopToastSticky(true);
-    }
-  }
-
   function switchToManual() {
     stopVerifySession();
     setMode('manual');
@@ -2320,7 +2127,7 @@ export default function App() {
   void popOutOverlay;
 
   const hasResult =
-    (mode === 'automatic' && scanStyle === 'single' && singlePhase === 'locked' && !!locked) ||
+    (mode === 'automatic' && singlePhase === 'locked' && !!locked) ||
     (mode === 'manual' && (manualSoundId != null || !!locked));
 
   const displayRed =
@@ -2347,7 +2154,6 @@ export default function App() {
     return list;
   }, [manualSoundId, locked, size, cargoType, cargoPrice, itemsForSound]);
 
-  const multiMode = scanStyle === 'continuous' && monitorSetup === 'dual';
   // Keep captureSource / statusDetail live for matcher diagnostics (chrome uses capturing).
   void captureSource;
   void statusDetail;
@@ -2469,13 +2275,11 @@ export default function App() {
       setStatusDetail(undefined);
     });
     setShellScreen('entry');
-    setWizardStep('monitors');
-    setMonitorSetup(null);
-    setScanStyle('single');
+    setWizardStep('settings');
+    setScanReady(false);
     setMode('automatic');
     setLocked(null);
     setLockThanks(false);
-    setSlots([]);
     setSinglePhase('ready');
     setSelectedSizes([]);
     setShopToast(null);
@@ -2539,8 +2343,7 @@ export default function App() {
   function chooseAutomatic() {
     setMode('automatic');
     setShellScreen('wizard');
-    setWizardStep('monitors');
-    setMonitorSetup(null);
+    setWizardStep('settings');
   }
 
   function chooseManual() {
@@ -2550,18 +2353,13 @@ export default function App() {
 
   function jumpWizard(step: WizardStep) {
     if (step === 'listen') {
-      if (!monitorSetup) {
-        setWizardStep('monitors');
+      if (!scanReady) {
+        setWizardStep('settings');
         setShellScreen('wizard');
         return;
       }
       setWizardStep('listen');
       setShellScreen('listen');
-      return;
-    }
-    if (step === 'settings' && !monitorSetup) {
-      setWizardStep('monitors');
-      setShellScreen('wizard');
       return;
     }
     setWizardStep(step);
@@ -2573,20 +2371,11 @@ export default function App() {
       jumpWizard('settings');
       return;
     }
-    if (wizardStep === 'settings') {
-      setWizardStep('monitors');
-      return;
-    }
     startOver();
   }
 
-  function selectMonitors(m: MonitorSetup) {
-    setMonitorSetup(m);
-    setScanStyle(m === 'dual' ? 'continuous' : 'single');
-    setWizardStep('settings');
-  }
-
   function goNextFromSettings() {
+    setScanReady(true);
     setWizardStep('listen');
     setShellScreen('listen');
   }
@@ -2602,7 +2391,7 @@ export default function App() {
       chooseManual();
       return;
     }
-    if (monitorSetup) {
+    if (scanReady) {
       setMode('automatic');
       setShellScreen('listen');
       setWizardStep('listen');
@@ -2611,30 +2400,18 @@ export default function App() {
     }
   }
 
-  const firmLock =
-    multiMode && slots[0]
-      ? {
-          soundId: slots[0].soundId,
-          confidence: slots[0].confidence,
-          items: slots[0].items,
-          lowConfidence: slots[0].lowConfidence === true,
-          redChancePercent: slots[0].redChancePercent,
-          rankedCandidates: slots[0].rankedCandidates,
-          isolatedItem: slots[0].isolatedItem === true,
-          livePreview: false as boolean,
-        }
-      : locked
-        ? {
-            soundId: locked.match.soundId,
-            confidence: locked.match.confidence,
-            items: locked.resultItems,
-            lowConfidence: locked.lowConfidence,
-            redChancePercent: locked.redChancePercent,
-            rankedCandidates: locked.rankedCandidates,
-            isolatedItem: locked.isolatedItem,
-            livePreview: false as boolean,
-          }
-        : null;
+  const firmLock = locked
+    ? {
+        soundId: locked.match.soundId,
+        confidence: locked.match.confidence,
+        items: locked.resultItems,
+        lowConfidence: locked.lowConfidence,
+        redChancePercent: locked.redChancePercent,
+        rankedCandidates: locked.rankedCandidates,
+        isolatedItem: locked.isolatedItem,
+        livePreview: false as boolean,
+      }
+    : null;
 
   // Final Stop lock always owns the card; Live Peek only while no firm lock.
   const latestLock =
@@ -2775,7 +2552,7 @@ export default function App() {
             onBack={() => setShellScreen(poolsReturn)}
             onUseInScan={(id) => {
               applyMapModeId(id);
-              if (monitorSetup) {
+              if (scanReady) {
                 setMode('automatic');
                 setShellScreen('listen');
                 setWizardStep('listen');
@@ -2789,9 +2566,7 @@ export default function App() {
         {shellScreen === 'wizard' && (
           <AutoWizard
             step={wizardStep === 'listen' ? 'settings' : wizardStep}
-            monitorSetup={monitorSetup}
             settings={autoSettings}
-            onSelectMonitors={selectMonitors}
             onJump={jumpWizard}
             onBack={stepBack}
             onChangeSettings={(patch) => {
@@ -2834,9 +2609,6 @@ export default function App() {
               >
                 {capturing ? 'Live' : captureSource ? 'Paused' : 'Stopped'}
               </span>
-              <span className="rounded-full px-2.5 py-0.5 text-[11px] font-semibold border border-[var(--accent)]/40 text-[var(--text)] bg-[var(--accent-dim)]/30">
-                {monitorSetup === 'dual' ? 'Multi monitors' : 'Single monitor'}
-              </span>
               {displayRed != null && hasResult && (
                 <span
                   className={[
@@ -2870,11 +2642,6 @@ export default function App() {
             {/* Circle stays put — results move below, never push the circle down */}
             <ListenCircle
               capturing={capturing}
-              multiMode={multiMode}
-              multiArmed={multiArmed}
-              moveCount={capturing ? (multiMode ? multiProgress.spikeCount : recordingMove ? 1 : 0) : 0}
-              targetN={multiProgress.targetN}
-              multiPhase={multiProgress.phase}
               atShop={atShop}
               recordingMove={recordingMove}
               calibrating={shopCalibrating}
@@ -2884,8 +2651,6 @@ export default function App() {
               onAtShop={() => void handleToggleAtShop()}
               onStartMove={() => void handleStartMoveBurst()}
               onStopMatch={() => void handleStopMoveBurst()}
-              onArmMulti={() => void handleArmMulti()}
-              onStopMulti={() => void handleStopMulti()}
             />
 
             <BurstCaptureControls
@@ -2900,15 +2665,7 @@ export default function App() {
               onClearSession={clearTroubleshootSessionBuffer}
               showReportIssue={!!latestLock && !latestLock.livePreview}
               onReportIssue={() => {
-                if (multiMode) {
-                  if (slots[0]) {
-                    setMissTarget(slots[0].id);
-                    setMissOpen(true);
-                  }
-                  return;
-                }
                 if (!locked) return;
-                setMissTarget('locked');
                 setMissOpen(true);
               }}
             />
@@ -3047,90 +2804,21 @@ export default function App() {
                     );
                   }
                 }}
-                onThumbsUp={
-                  multiMode
-                    ? () => {
-                        const slot = slots[0];
-                        if (!slot || slot.feedbackThanks) return;
-                        logFeedback({
-                          predicted: {
-                            soundId: slot.soundId,
-                            confidence: slot.confidence,
-                            kind: slot.kind as 'pickup' | 'drop',
-                            items: slot.items,
-                            spectralCentroid: 0,
-                          },
-                          redPct: slot.redChancePercent ?? slot.redPct,
-                          feedback: 'up',
-                        });
-                        // Keep slot/card; hide votes + thank-you — do not stop session.
-                        setSlots((prev) =>
-                          prev.map((s) =>
-                            s.id === slot.id ? { ...s, feedbackThanks: true } : s,
-                          ),
-                        );
-                      }
-                    : () => acknowledgeCorrect()
-                }
+                onThumbsUp={() => acknowledgeCorrect()}
                 onThumbsDown={
-                  multiMode
-                    ? () => {
-                        if (slots[0] && !slots[0].feedbackThanks) {
-                          setMissTarget(slots[0].id);
-                          setMissOpen(true);
-                        }
-                      }
-                    : lockThanks
-                      ? undefined
-                      : () => {
-                          setMissTarget('locked');
-                          setMissOpen(true);
-                        }
-                }
-                onSkip={
-                  multiMode
+                  lockThanks
                     ? undefined
-                    : () => void nextCargo({ logSkip: !lockThanks })
+                    : () => {
+                        setMissOpen(true);
+                      }
                 }
-                feedbackThanks={
-                  multiMode ? slots[0]?.feedbackThanks === true : lockThanks
-                }
-                earlier={
-                  multiMode
-                    ? slots.slice(1).map((s) => ({
-                        id: s.id,
-                        soundId: s.soundId,
-                        confidence: s.confidence,
-                        items: s.items,
-                        lowConfidence: s.lowConfidence,
-                        redChancePercent: s.redChancePercent,
-                      }))
-                    : undefined
-                }
-                onDismissEarlier={(id) => {
-                  const slot = slots.find((s) => s.id === id);
-                  if (slot) {
-                    logFeedback({
-                      predicted: {
-                        soundId: slot.soundId,
-                        confidence: slot.confidence,
-                        kind: slot.kind as 'pickup' | 'drop',
-                        items: slot.items,
-                        spectralCentroid: 0,
-                      },
-                      redPct: slot.redChancePercent ?? slot.redPct,
-                      feedback: 'dismiss',
-                    });
-                  }
-                  setSlots((prev) => prev.filter((s) => s.id !== id));
-                }}
+                onSkip={() => void nextCargo({ logSkip: !lockThanks })}
+                feedbackThanks={lockThanks}
               />
             ) : (
               <div className="rounded border border-dashed border-[var(--border)] px-4 py-5 text-center text-xs text-[var(--muted)]">
                 {capturing
-                  ? multiMode
-                    ? 'At Shop → Arm Multi → drag cargo 3×. Live results appear below the circle.'
-                    : 'At Shop → Start Moving Item. Live narrowing updates below (sticky Group ID).'
+                  ? 'At Shop → Start Moving Item. Live narrowing updates below (sticky Group ID).'
                   : 'Start Listening, then tap At Shop on the circle when you reach the merchant.'}
               </div>
             )}
@@ -3392,49 +3080,15 @@ export default function App() {
 
       <MissFeedbackModal
         open={missOpen}
-        predictedSoundId={
-          missTarget === 'locked'
-            ? locked?.match.soundId ?? 1
-            : slots.find((s) => s.id === missTarget)?.soundId ?? 1
-        }
+        predictedSoundId={locked?.match.soundId ?? 1}
         items={items}
         hasCaptureWav={Boolean(burstCaptureUrl)}
         onDownloadWav={downloadBurstCapture}
         onCancel={() => {
           setMissOpen(false);
-          setMissTarget(null);
         }}
         onSubmit={(actual) => {
-          if (missTarget === 'locked') {
-            finishLocked('down', actual);
-          } else if (typeof missTarget === 'string') {
-            const slot = slots.find((s) => s.id === missTarget);
-            if (slot) {
-              logFeedback({
-                predicted: {
-                  soundId: slot.soundId,
-                  confidence: slot.confidence,
-                  kind: slot.kind as 'pickup' | 'drop',
-                  items: slot.items,
-                  spectralCentroid: 0,
-                },
-                redPct: slot.redPct,
-                feedback: 'down',
-                actualSoundId: actual.soundId,
-                actualItemId: actual.itemId,
-                actualItemName: actual.itemName,
-              });
-              logPlayerMissReport({
-                predictedId: slot.soundId,
-                expectedId: actual.soundId,
-                actualItemId: actual.itemId,
-                actualItemName: actual.itemName,
-              });
-              setSlots((prev) => prev.filter((s) => s.id !== missTarget));
-            }
-            setMissOpen(false);
-            setMissTarget(null);
-          }
+          finishLocked('down', actual);
         }}
       />
 

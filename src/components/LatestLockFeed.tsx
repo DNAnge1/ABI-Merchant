@@ -20,7 +20,6 @@ import {
 } from '../utils/raidPools';
 import {
   TacticalResultCard,
-  TacticalSlotChip,
   sortHudItems,
 } from './TacticalResultCard';
 
@@ -294,15 +293,6 @@ export function LatestLockFeed(props: {
   onPickRanked?: (soundId: number) => void;
   /** Live rolling preview while listening / moving */
   livePreview?: boolean;
-  earlier?: Array<{
-    id: string;
-    soundId: number;
-    confidence: number;
-    items: MerchantItem[];
-    lowConfidence?: boolean;
-    redChancePercent?: number;
-  }>;
-  onDismissEarlier?: (id: string) => void;
 }) {
   const [detailsOpen, setDetailsOpen] = useState(false);
   const [advancedOpen, setAdvancedOpen] = useState(false);
@@ -523,43 +513,6 @@ export function LatestLockFeed(props: {
         onClose={() => setDetailsOpen(false)}
         items={scored}
       />
-
-      {props.earlier && props.earlier.length > 0 && (
-        <div>
-          <p className="m-0 mb-2 text-[10px] uppercase tracking-wider text-[var(--muted)]">
-            Earlier locks
-          </p>
-          <div className="grid gap-2 sm:grid-cols-2">
-            {props.earlier.map((slot) => {
-              const slotScored = scoreWithinRaidFilter(slot.items, raidFilter, mapModes);
-              const slotFeed = filterScoredFeed(slotScored, {
-                onlyRed: false,
-                onlyYellow: false,
-              });
-              return (
-                <TacticalSlotChip
-                  key={slot.id}
-                  soundId={slot.soundId}
-                  confidence={slot.confidence}
-                  items={slotFeed.length ? slotFeed : slotScored}
-                  redChancePercent={
-                    slot.redChancePercent ??
-                    weightedRedChanceFromScored(slotScored) ??
-                    redLikelihoodPercent(slot.items)
-                  }
-                  lowConfidence={slot.lowConfidence}
-                  hideImages={props.hideImages}
-                  onDismiss={
-                    props.onDismissEarlier
-                      ? () => props.onDismissEarlier?.(slot.id)
-                      : undefined
-                  }
-                />
-              );
-            })}
-          </div>
-        </div>
-      )}
     </div>
   );
 }

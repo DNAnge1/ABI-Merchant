@@ -156,7 +156,7 @@ export interface MatchPayload {
   capturedCentroid: number;
   /** How the match was produced — burst bypasses auto margin rules in the UI. */
   source?: 'auto' | 'burst';
-  /** Last burst WAV when source is burst (Multi + Stop & Match). */
+  /** Last burst WAV when source is burst (Stop & Match). */
   captureBlob?: Blob | null;
   captureDurationMs?: number;
   /** Optional diagnostics for Calibration / Confusion logging. */
@@ -222,7 +222,7 @@ export interface MatcherOptions {
   noiseFloor?: number;
   /** Capture window after onset in ms. Default 300 */
   sliceMs?: number;
-  /** Cooldown between detections in ms. Default 800; continuous ~600 */
+  /** Cooldown between detections in ms. Default 800 */
   cooldownMs?: number;
   /**
    * Prefer pickup, drop, or auto.
@@ -255,16 +255,6 @@ export type ShopPhase =
   | 'recording'
   | 'locked';
 
-/** Dual + Multiple Items: auto-count cargo moves then lock. */
-export const MULTI_SPIKE_TARGET_N = 3;
-/** Silence / refractory after a Multi lock before counting the next cargo. */
-export const MULTI_COOLDOWN_MS = 1100;
-/**
- * Min gap between counted Multi moves. Long cargo (#31 clock) has multi-lobe
- * envelopes — a short sep counted 2–3 spikes inside one drag and mixed items.
- */
-const MULTI_SPIKE_SEP_MS = 520;
-
 /**
  * Live peek: ignore decay / secondary lobes for this long after a rising-edge
  * onset so a ~75% tail tick cannot re-anchor the analysis window.
@@ -280,20 +270,6 @@ const LIVE300_POST_MS = 280;
  * lobeVote (avoids early ~80ms analyser peeks that score neighbor IDs).
  */
 const LIVE_PCM_READY_MS = 200;
-
-export type MultiScanPhase =
-  | 'idle'
-  | 'armed'
-  | 'counting'
-  | 'matching'
-  | 'cooldown';
-
-export interface MultiScanProgress {
-  spikeCount: number;
-  targetN: number;
-  phase: MultiScanPhase;
-  detail?: string;
-}
 
 interface BurstFrame {
   t: number;
@@ -2169,16 +2145,8 @@ export class AudioMatcher {
   private sessionProcessor: ScriptProcessorNode | null = null;
   private sessionMute: GainNode | null = null;
   private sessionStartedAt = 0;
-  /** Dual+Multi: count spikes → auto Stop & Match (same pcm300 path). */
-  private multiContinuousArmed = false;
-  private multiSpikeCount = 0;
-  private multiLastSpikeAt = 0;
-  private multiPrevRms = 0;
-  private multiFinalizing = false;
-  private multiCooldownUntil = 0;
   private onStatus?: (s: MatcherStatus, detail?: string) => void;
   private onMatch?: (payload: MatchPayload) => void;
-  private onMultiProgress?: (p: MultiScanProgress) => void;
   private fingerprints: FingerprintsFile;
   private candidateSoundIds: number[] = [];
   /**
@@ -2209,37 +2177,9 @@ export class AudioMatcher {
   setCallbacks(cbs: {
     onStatus?: (s: MatcherStatus, detail?: string) => void;
     onMatch?: (payload: MatchPayload) => void;
-    onMultiProgress?: (p: MultiScanProgress) => void;
   }) {
     this.onStatus = cbs.onStatus;
     this.onMatch = cbs.onMatch;
-    this.onMultiProgress = cbs.onMultiProgress;
-  }
-
-  isMultiContinuousArmed() {
-    return this.multiContinuousArmed;
-  }
-
-  getMultiSpikeCount() {
-    return this.multiSpikeCount;
-  }
-
-  private emitMultiProgress(phase: MultiScanPhase, detail?: string) {
-    this.onMultiProgress?.({
-      spikeCount: this.multiSpikeCount,
-      targetN: MULTI_SPIKE_TARGET_N,
-      phase,
-      detail,
-    });
-  }
-
-  private clearMultiState() {
-    this.multiContinuousArmed = false;
-    this.multiSpikeCount = 0;
-    this.multiLastSpikeAt = 0;
-    this.multiPrevRms = 0;
-    this.multiFinalizing = false;
-    this.multiCooldownUntil = 0;
   }
 
   setCandidates(soundIds: number[]) {
@@ -2337,7 +2277,6 @@ export class AudioMatcher {
       this.burstLastCleanOnsetAt = 0;
       this.burstPrevRms = 0;
     }
-    this.clearMultiState();
     this.listeningPaused = true;
     this.atShopGate = false;
     this.autoDetectArmed = false;
@@ -2776,11 +2715,9 @@ export class AudioMatcher {
       this.burstRecording = false;
       this.burstFrames = [];
       this.lastBurstTopId = null;
-      this.clearMultiState();
       this.stopBurstPcmCapture();
       this.listeningPaused = true;
       this.shopPhase = 'in-raid';
-      this.emitMultiProgress('idle');
       this.surfaceListening(
         'In Raid (gate closed) — listening paused. Click At Shop when back at the merchant.',
       );
@@ -2945,115 +2882,10 @@ export class AudioMatcher {
     this.setStatus('capturing', this.shopStatusDetail());
   }
 
-  /**
-   * Dual + Multiple Items: arm continuous burst — count cargo moves to N=3
-   * (early lock at 2 when majority vote + conf ≥90), then same Stop & Match matcher.
-   */
-  async startMultiContinuous(): Promise<void> {
-    this.multiContinuousArmed = true;
-    this.multiSpikeCount = 0;
-    this.multiLastSpikeAt = 0;
-    this.multiPrevRms = 0;
-    this.multiFinalizing = false;
-    this.multiCooldownUntil = 0;
-    this.autoDetectArmed = false;
-    await this.startItemMoveBurst();
-    this.emitMultiProgress(
-      'armed',
-      `Multi armed — move each cargo ${MULTI_SPIKE_TARGET_N}× (always waits for ${MULTI_SPIKE_TARGET_N})`,
-    );
-    this.setStatus(
-      'capturing',
-      `Multi scan 0/${MULTI_SPIKE_TARGET_N} — drag cargo ${MULTI_SPIKE_TARGET_N} clean times`,
-    );
-  }
-
-  /** Disarm Multi continuous (keeps At Shop). Optionally finalize current buffer. */
-  async stopMultiContinuous(opts?: { match?: boolean }): Promise<BurstMatchResult | null> {
-    const wasArmed = this.multiContinuousArmed;
-    this.multiContinuousArmed = false;
-    this.multiFinalizing = false;
-    this.multiCooldownUntil = 0;
-    this.emitMultiProgress('idle', 'Multi disarmed');
-    if (!wasArmed && !this.burstRecording) return null;
-    if (opts?.match && this.burstRecording) {
-      return this.stopItemMoveBurst();
-    }
-    if (this.burstRecording) {
-      this.stopBurstPcmCapture();
-      this.burstRecording = false;
-      this.burstFrames = [];
-      this.burstAnalyserPcmChunks = [];
-      this.shopPhase = this.atShopGate ? 'at-shop' : 'in-raid';
-      this.listeningPaused = true;
-      this.surfaceListening('Multi stopped — still At Shop (burst-ready)');
-    }
-    return null;
-  }
-
-  /** After a Multi lock (or Force Stop & Match), cooldown then listen for the next cargo. */
-  async rearmMultiAfterMatch(detail?: string): Promise<void> {
-    if (!this.multiContinuousArmed) return;
-    this.multiCooldownUntil = performance.now() + MULTI_COOLDOWN_MS;
-    this.multiSpikeCount = 0;
-    this.multiLastSpikeAt = 0;
-    this.multiPrevRms = 0;
-    this.emitMultiProgress('cooldown', detail ?? 'Cooldown…');
-    await new Promise((r) => setTimeout(r, MULTI_COOLDOWN_MS));
-    this.multiCooldownUntil = 0;
-    this.multiFinalizing = false;
-    if (!this.multiContinuousArmed || !this.atShopGate || !this.analyser) {
-      this.emitMultiProgress('idle');
-      return;
-    }
-    this.listeningPaused = true;
-    this.burstRecording = true;
-    this.burstFrames = [];
-    this.burstAnalyserPcmChunks = [];
-    this.burstLastCleanOnsetAt = 0;
-    this.burstPrevRms = 0;
-    this.burstStartedAt = performance.now();
-    this.startBurstPcmCapture();
-    this.shopPhase = 'recording';
-    this.emitMultiProgress(
-      'armed',
-      `Ready for next cargo — move it ${MULTI_SPIKE_TARGET_N}×`,
-    );
-    this.setStatus(
-      'capturing',
-      `Multi scan 0/${MULTI_SPIKE_TARGET_N} — next cargo`,
-    );
-  }
-
-  private async commitMultiBurst(): Promise<void> {
-    if (!this.multiContinuousArmed || this.multiFinalizing) return;
-    this.multiFinalizing = true;
-    this.emitMultiProgress('matching', `Matching ${this.multiSpikeCount} moves…`);
-    try {
-      const result = await this.stopItemMoveBurst();
-      this.emitMultiProgress(
-        result.ok ? 'cooldown' : 'armed',
-        result.reason,
-      );
-      if (!this.multiContinuousArmed) {
-        this.multiFinalizing = false;
-        return;
-      }
-      await this.rearmMultiAfterMatch(result.reason);
-    } catch (err) {
-      this.multiFinalizing = false;
-      const msg = err instanceof Error ? err.message : String(err);
-      this.emitMultiProgress('armed', msg);
-      this.surfaceListening(`Multi match error: ${msg}`);
-    }
-  }
-
   private failBurst(partial: Omit<BurstMatchResult, 'ok'>): BurstMatchResult {
     this.shopPhase = 'at-shop';
     this.listeningPaused = true;
-    if (!this.multiContinuousArmed) {
-      this.autoDetectArmed = false; // don't leave auto open after a failed burst
-    }
+    this.autoDetectArmed = false; // don't leave auto open after a failed burst
     this.surfaceListening(partial.reason);
     return { ok: false, ...partial };
   }
@@ -3744,7 +3576,6 @@ export class AudioMatcher {
     this.shopCalibrating = false;
     this.burstRecording = false;
     this.burstFrames = [];
-    this.clearMultiState();
     this.stopBurstPcmCapture();
     // Fresh capture device — session tee must reattach; keep buffer only if
     // Troubleshoot is still on (field test may have re-shared mid-raid).
@@ -3860,7 +3691,6 @@ export class AudioMatcher {
     this.burstRecording = false;
     this.burstFrames = [];
     this.lastBurstTopId = null;
-    this.clearMultiState();
     this.stopBurstPcmCapture();
     // Full teardown ends the test session — clear continuous Troubleshoot PCM.
     this.stopSessionPcmCapture({ clear: true });
@@ -3897,7 +3727,7 @@ export class AudioMatcher {
     const focusBlocked = now < this.focusBlockUntil;
     const startBlocked = now < this.startGraceUntil;
 
-    // Manual move burst / Multi continuous: buffer spectra until Stop & Match or auto-N.
+    // Manual move burst: buffer spectra until Stop & Match.
     if (this.burstRecording && !this.shopCalibrating) {
       const timeFloat = new Float32Array(this.analyser.fftSize);
       this.analyser.getFloatTimeDomainData(timeFloat);
@@ -3945,39 +3775,6 @@ export class AudioMatcher {
         this.burstFrames = this.burstFrames.filter((f) => f.t >= keepFrom);
       }
       this.burstPrevRms = rms;
-
-      // Multi continuous: count cargo-move spikes → auto-finalize with same matcher.
-      if (
-        this.multiContinuousArmed &&
-        !this.multiFinalizing &&
-        now >= this.multiCooldownUntil
-      ) {
-        const thr = Math.max(
-          this.rmsBaseline + Math.max(this.fluxThreshold * 0.2, 0.004),
-          this.rmsBaseline * 1.12 + 0.003,
-        );
-        const rising =
-          rms >= thr &&
-          rms > this.multiPrevRms * 1.12 &&
-          now - this.multiLastSpikeAt >= MULTI_SPIKE_SEP_MS;
-        if (rising) {
-          this.multiLastSpikeAt = now;
-          this.multiSpikeCount += 1;
-          this.emitMultiProgress(
-            'counting',
-            `Move ${this.multiSpikeCount}/${MULTI_SPIKE_TARGET_N}`,
-          );
-          this.setStatus(
-            'capturing',
-            `Multi scan ${this.multiSpikeCount}/${MULTI_SPIKE_TARGET_N}`,
-          );
-          // Always wait for N=3 — early lock at 2 mixed the next cargo into the buffer.
-          if (this.multiSpikeCount >= MULTI_SPIKE_TARGET_N) {
-            void this.commitMultiBurst();
-          }
-        }
-        this.multiPrevRms = rms;
-      }
 
       this.raf = requestAnimationFrame(this.loop);
       return;

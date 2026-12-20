@@ -18,11 +18,10 @@ If the link 404s, the latest merge may still be deploying — wait a minute and 
 
 ## Quick start (Start Scan)
 
-### 1. Setup (monitors + style)
+### 1. Setup
 
 1. Click **Start Scan**.
-2. Choose **Single** or **Multi** monitors, then scan style (single item vs continuous / multi).
-3. Finish the short wizard (sensitivity is fine on **Med** to start).
+2. Finish the short wizard (sensitivity is fine on **Med** to start). One screen? Leave **Ignore Alt+Tab focus noise** on.
 
 ### 2. Share game audio
 

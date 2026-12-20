@@ -25,6 +25,7 @@ import { ListenCircle } from './components/ListenCircle';
 import { LatestLockFeed } from './components/LatestLockFeed';
 import { RaidContextBar } from './components/RaidContextBar';
 import { ListenGuideButton, ListenGuideOverlay } from './components/ShareAudioCard';
+import { SizeScanBar } from './components/SizeScanBar';
 import { MapModePrompt } from './components/MapModePrompt';
 import {
   TroubleshootingPage,
@@ -110,6 +111,13 @@ import {
   writeMapModeAcknowledged,
 } from './utils/uiPrefs';
 import {
+  readSizeScanPref,
+  SizeScanSession,
+  writeSizeScanPref,
+  type SizeGuess,
+} from './utils/sizeScan';
+import { sizesInGroup } from './utils/resultProbability';
+import {
   applyLiveConsensus,
   buildBestGuessPool,
   DEFAULT_TOP_N,
@@ -180,6 +188,8 @@ export default function App() {
   const [scanReady, setScanReady] = useState(false);
   const [hideImages, setHideImages] = useState(false);
   const [focusGuard, setFocusGuard] = useState(true);
+  const [sizeScan, setSizeScan] = useState(() => readSizeScanPref());
+  const [sizeGuess, setSizeGuess] = useState<SizeGuess | null>(null);
   const [onlyRed, setOnlyRed] = useState(false);
   const [onlyYellow, setOnlyYellow] = useState(false);
   const [selectedSizes, setSelectedSizes] = useState<string[]>([]);
@@ -339,6 +349,10 @@ export default function App() {
 
   const selectedSizesRef = useRef(selectedSizes);
   selectedSizesRef.current = selectedSizes;
+  const sizeScanRef = useRef(sizeScan);
+  sizeScanRef.current = sizeScan;
+  const sizeScanSessionRef = useRef<SizeScanSession | null>(null);
+  const lastSizeScanOnsetRef = useRef(0);
   const cargoTypeRef = useRef(cargoType);
   cargoTypeRef.current = cargoType;
   const cargoPriceRef = useRef(cargoPrice);
@@ -385,6 +399,7 @@ export default function App() {
     const params = new URLSearchParams(window.location.search);
     const catchDemo = params.get('catchDemo') === '1';
     const missDemo = params.get('missDemo') === '1';
+    const sizeScanDemo = params.get('sizeScanDemo') === '1';
     if (!catchDemo && !missDemo) return;
     setMode('automatic');
     setScanReady(true);
@@ -428,6 +443,17 @@ export default function App() {
     if (missDemo) {
       setMissOpen(true);
       setSinglePhase('locked');
+    }
+    if (sizeScanDemo) {
+      setSizeScan(true);
+      setSizeGuess({
+        status: 'guess',
+        size: '2x2',
+        rotationAlt: null,
+        confidence: 0.7,
+        reason:
+          'Guessed 2×2 from the pickup frame. Suggestion only — size stays Any until you apply it.',
+      });
     }
   }, []);
 
@@ -572,8 +598,10 @@ export default function App() {
           liveConsensusRef.current,
           null,
         );
+        maybeRunSizeScan(matcher);
         return;
       }
+      maybeRunSizeScan(matcher);
 
       const sizedRaw = applySizeConstrainedFallback(
         peek.matches,
@@ -695,6 +723,22 @@ export default function App() {
     const id = window.setInterval(tick, LIVE_MS);
     return () => window.clearInterval(id);
   }, [recordingMove, raidSnapshot, sessionId]);
+
+  function maybeRunSizeScan(matcher: AudioMatcher) {
+    if (!sizeScanRef.current) return;
+    const onsetAt = matcher.getBurstLastCleanOnsetAt();
+    if (!(onsetAt > 0) || lastSizeScanOnsetRef.current === onsetAt) return;
+    lastSizeScanOnsetRef.current = onsetAt;
+    // Keep canvas work off the 300 ms pickup path.
+    window.setTimeout(() => {
+      if (!sizeScanRef.current) return;
+      const session = sizeScanSessionRef.current;
+      const stream = matcher.getStream();
+      if (!session) return;
+      if (stream && !session.hasLiveVideo()) session.attach(stream);
+      setSizeGuess(session.snapshot());
+    }, 0);
+  }
 
   const stopVerifySession = useCallback(() => {
     verifyCleanupRef.current?.();
@@ -1337,6 +1381,26 @@ export default function App() {
   }, [focusGuard]);
 
   useEffect(() => {
+    if (!sizeScanSessionRef.current) {
+      sizeScanSessionRef.current = new SizeScanSession();
+    }
+    const session = sizeScanSessionRef.current;
+    if (!sizeScan || !capturing) {
+      session.detach();
+      return;
+    }
+    session.attach(matcherRef.current?.getStream() ?? null);
+    return () => session.detach();
+  }, [sizeScan, capturing, captureSource]);
+
+  useEffect(() => {
+    return () => {
+      sizeScanSessionRef.current?.detach();
+      sizeScanSessionRef.current = null;
+    };
+  }, []);
+
+  useEffect(() => {
     matcherRef.current?.setCooldownMs(900);
   }, []);
 
@@ -1397,6 +1461,8 @@ export default function App() {
     setLivePreview(null);
     liveConsensusRef.current = emptyLiveConsensus();
     lastLoggedOnsetRef.current = null;
+    lastSizeScanOnsetRef.current = 0;
+    setSizeGuess(null);
     setSinglePhase('ready');
     setMissOpen(false);
     setShopToastSticky(false);
@@ -2013,6 +2079,8 @@ export default function App() {
       setLockThanks(false);
       setLivePreview(null);
       setSinglePhase('ready');
+      setSizeGuess(null);
+      lastSizeScanOnsetRef.current = 0;
     } catch (err) {
       const msg = err instanceof Error ? err.message : String(err);
       setStatus('error');
@@ -2166,6 +2234,7 @@ export default function App() {
     focusGuard,
     calibrationDebug,
     troubleshootMode,
+    sizeScan,
   };
 
   const confusionSummary = useMemo(
@@ -2197,6 +2266,21 @@ export default function App() {
   function setListenAdvancedPref(open: boolean) {
     setListenAdvancedOpen(open);
     writeListenAdvancedOpen(open);
+  }
+
+  function setSizeScanPref(on: boolean) {
+    setSizeScan(on);
+    writeSizeScanPref(on);
+    if (!on) {
+      setSizeGuess(null);
+      lastSizeScanOnsetRef.current = 0;
+      sizeScanSessionRef.current?.detach();
+    }
+  }
+
+  function applySizeGuess(sizeKey: string) {
+    // Player-initiated only. Guessed size never writes selectedSizes on its own.
+    setSelectedSizes([sizeKey]);
   }
 
   function setTroubleshootModePref(on: boolean) {
@@ -2282,6 +2366,8 @@ export default function App() {
     setLockThanks(false);
     setSinglePhase('ready');
     setSelectedSizes([]);
+    setSizeGuess(null);
+    lastSizeScanOnsetRef.current = 0;
     setShopToast(null);
     setShopToastSticky(false);
     setMapPromptNudge(false);
@@ -2581,6 +2667,9 @@ export default function App() {
               if (patch.troubleshootMode != null) {
                 setTroubleshootModePref(patch.troubleshootMode);
               }
+              if (patch.sizeScan != null) {
+                setSizeScanPref(patch.sizeScan);
+              }
             }}
             onNext={goNextFromSettings}
           />
@@ -2668,6 +2757,15 @@ export default function App() {
                 if (!locked) return;
                 setMissOpen(true);
               }}
+            />
+
+            <SizeScanBar
+              enabled={sizeScan}
+              onToggle={setSizeScanPref}
+              guess={sizeGuess}
+              groupSizes={latestLock ? sizesInGroup(latestLock.items) : []}
+              onApply={applySizeGuess}
+              onDismissGuess={() => setSizeGuess(null)}
             />
 
             {/* Map/Mode for EV/red — not sticky; sits with default Listen chrome, never over the circle */}

@@ -14,6 +14,11 @@ export type AutoSettings = {
    * Not Suggested Settings. Continuous session WAV + hard-reject best-guess HUD.
    */
   troubleshootMode: boolean;
+  /**
+   * Optional pickup size scan. Off by default. Under development —
+   * guesses are suggestions only and never auto-filter the pool.
+   */
+  sizeScan: boolean;
 };
 
 type SettingDef = {
@@ -66,6 +71,12 @@ const SETTINGS: SettingDef[] = [
     label: 'Troubleshoot mode (dry-run)',
     definition:
       'Field testing without wasting raids. Always shows best-guess top IDs + confidence (even hard-reject / below lock). Keeps one continuous session WAV across soft stop / Next item. Not the default player path.',
+  },
+  {
+    id: 'sizeScan',
+    label: 'Size scan (under development)',
+    definition:
+      'Off by default. When on, a pickup screenshot from the share video guesses item size. The guess is only a suggestion — it does not change size pills or the item pool until you apply it. Mic/loopback and black fullscreen shares skip the scan and leave size on Any.',
   },
 ];
 
@@ -160,6 +171,7 @@ function applySuggestedSettings(onChange: (patch: Partial<AutoSettings>) => void
     focusGuard: true,
     // Suggested path is normal play. Troubleshoot stays off unless Advanced turns it on.
     troubleshootMode: false,
+    sizeScan: false,
   });
 }
 
@@ -199,6 +211,10 @@ function toggleSetting(
   }
   if (s.id === 'troubleshootMode') {
     onChange({ troubleshootMode: !settings.troubleshootMode });
+    return;
+  }
+  if (s.id === 'sizeScan') {
+    onChange({ sizeScan: !settings.sizeScan });
   }
 }
 

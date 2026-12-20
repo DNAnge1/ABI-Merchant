@@ -10,7 +10,6 @@ import {
   rarityHue,
   rarityHueBorderClass,
   rarityHueTextClass,
-  type RarityHue,
 } from '../utils/itemDisplay';
 import type { ScoredItem } from '../utils/resultProbability';
 
@@ -187,7 +186,6 @@ export function TacticalResultCard(props: {
   lowConfidence?: boolean;
   isolatedItem?: boolean;
   hideImages?: boolean;
-  /** Compact grid for earlier Multi slots */
   compact?: boolean;
   /** Optional subtitle under metrics */
   meta?: string;
@@ -376,66 +374,5 @@ export function TacticalResultCard(props: {
 
       {props.children}
     </section>
-  );
-}
-
-/** Tiny earlier-slot card for Multi history. */
-export function TacticalSlotChip(props: {
-  soundId: number;
-  confidence: number;
-  items: ScoredItem[];
-  redChancePercent?: number;
-  lowConfidence?: boolean;
-  hideImages?: boolean;
-  onDismiss?: () => void;
-}) {
-  const sorted = sortHudItems(props.items);
-  const top = sorted[0];
-  const hue: RarityHue | null = top ? rarityHue(top) : null;
-  const red = props.redChancePercent;
-
-  return (
-    <article
-      className="rounded-lg border border-[var(--border)] bg-[rgba(8,10,14,0.88)] p-2 flex gap-2 items-center min-w-0"
-      data-tactical-slot="earlier"
-    >
-      {top && <HudTile item={top} hideImages={props.hideImages} compact />}
-      <div className="min-w-0 flex-1">
-        <div
-          className={[
-            'text-[12px] font-semibold truncate',
-            hue ? rarityHueTextClass(hue) : 'text-[var(--text)]',
-          ].join(' ')}
-        >
-          {top?.name ?? `Group #${props.soundId}`}
-        </div>
-        <div className="text-[10px] text-[var(--muted)]">
-          #{props.soundId} · {props.confidence}% match
-          {props.lowConfidence ? ' · guess' : ''}
-        </div>
-        {red != null && (
-          <div
-            className={[
-              'text-[11px] font-bold tabular-nums',
-              red > 0 ? 'text-white' : 'text-[var(--muted)]',
-            ].join(' ')}
-          >
-            {formatPct(red)}{' '}
-            <span className="text-[9px] font-semibold uppercase tracking-wide text-[var(--mythic)]">
-              red
-            </span>
-          </div>
-        )}
-      </div>
-      {props.onDismiss && (
-        <button
-          type="button"
-          onClick={props.onDismiss}
-          className="text-[11px] text-[var(--muted)] shrink-0"
-        >
-          ✕
-        </button>
-      )}
-    </article>
   );
 }

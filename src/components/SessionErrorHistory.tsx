@@ -1,5 +1,5 @@
 /**
- * Session diagnostic history (Multi + Single).
+ * Session diagnostic history.
  * Catch HUD: errors open as a modal (not a sticky bar). Compact chip re-opens.
  * Fix → only on infra errors; ambiguous / match-fail never get Fix.
  */

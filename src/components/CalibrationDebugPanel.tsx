@@ -197,7 +197,7 @@ export function CalibrationDebugPanel(props: {
               </span>
             ) : listeningOnly ? (
               <span className="text-[var(--warn)]">
-                Listening, but not logging yet — press Start Moving / Arm Multi, then click cargo
+                Listening, but not logging yet — press Start Moving Item, then click cargo
               </span>
             ) : props.expectedId == null ? (
               <span>Pick Actual Sound ID, then At Shop → Start Moving to log</span>

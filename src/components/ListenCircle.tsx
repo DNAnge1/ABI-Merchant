@@ -1,6 +1,7 @@
 /**
- * One-stop Start Scan control: circle = Start / Stop Listening.
- * Secondary At Shop / Move actions stay under the circle (no Burst→Moving theater).
+ * One-stop Start Scan control: circle = Start Listening, then the next raid verb.
+ * After share: At Shop is the circle tap. After At Shop: Start Moving Item is primary.
+ * Stop & Match stays available while moving.
  */
 
 export type CatchCircleState =
@@ -52,7 +53,7 @@ export function ListenCircle(props: {
         : circleState === 'at-shop'
           ? 'border-[var(--ok)] bg-[var(--ok)]/10'
           : circleState === 'listening'
-            ? 'border-[var(--listening)] bg-[var(--listening)]/10'
+            ? 'border-[var(--ok)] bg-[var(--ok)]/10 hover:bg-[var(--ok)]/15'
             : 'border-[var(--accent)] bg-[var(--accent)]/10 hover:bg-[var(--accent)]/15';
 
   const titleClass =
@@ -63,10 +64,19 @@ export function ListenCircle(props: {
         : circleState === 'at-shop'
           ? 'text-[var(--ok)]'
           : circleState === 'listening'
-            ? 'text-[var(--listening)]'
+            ? 'text-[var(--ok)]'
             : 'text-[var(--accent)]';
 
-  // One clear label — never "Start Listening" twice (eyebrow + headline).
+  const waitingAtShop = props.capturing && !props.atShop && !props.recordingMove;
+  const readyToMove =
+    props.capturing && props.atShop && !props.recordingMove && !props.multiMode;
+  const readyToArm =
+    props.capturing &&
+    props.atShop &&
+    props.multiMode &&
+    !props.multiArmed &&
+    !props.recordingMove;
+
   const label = !props.capturing
     ? 'Start Listening'
     : circleState === 'moving'
@@ -75,9 +85,17 @@ export function ListenCircle(props: {
         : 'Moving…'
       : circleState === 'matching'
         ? 'Matching…'
-        : circleState === 'at-shop'
-          ? 'At Shop'
-          : 'Stop Listening';
+        : waitingAtShop
+          ? props.calibrating
+            ? 'At Shop…'
+            : 'At Shop'
+          : readyToMove
+            ? 'Start Moving Item'
+            : readyToArm
+              ? 'Arm Multi'
+              : circleState === 'at-shop'
+                ? 'At Shop'
+                : 'Stop Listening';
 
   const cue = !props.capturing
     ? 'Be at the Field Merchant shop before starting'
@@ -88,27 +106,84 @@ export function ListenCircle(props: {
           : props.multiPhase === 'cooldown'
             ? 'Cooldown'
             : `Multi · ${moveCount}/${targetN}`
-        : 'Arm Multi, then move 3×'
+        : waitingAtShop
+          ? 'At the shop? Tap At Shop'
+          : 'Tap Arm Multi, then move 3×'
       : circleState === 'moving'
         ? 'Drag cargo — results update live'
-        : circleState === 'at-shop'
-          ? 'Start Moving Item when ready'
-          : 'Tap At Shop when you reach the merchant';
+        : readyToMove
+          ? 'Tap Start Moving Item, then drag cargo'
+          : waitingAtShop
+            ? 'At the shop? Tap At Shop'
+            : 'Start Moving Item when ready';
+
+  const circleDisabled =
+    props.calibrating ||
+    circleState === 'matching' ||
+    (props.multiMode && props.multiArmed && circleState !== 'moving');
+
+  function onCircleClick() {
+    if (!props.capturing) {
+      props.onStartListening();
+      return;
+    }
+    if (waitingAtShop) {
+      props.onAtShop?.();
+      return;
+    }
+    if (readyToMove) {
+      props.onStartMove?.();
+      return;
+    }
+    if (readyToArm) {
+      props.onArmMulti?.();
+      return;
+    }
+    if (circleState === 'moving' || circleState === 'matching') {
+      return;
+    }
+    props.onStopListening();
+  }
+
+  const ariaLabel = !props.capturing
+    ? 'Start Listening'
+    : waitingAtShop
+      ? 'At Shop'
+      : readyToMove
+        ? 'Start Moving Item'
+        : readyToArm
+          ? 'Arm Multi'
+          : circleState === 'moving'
+            ? 'Moving item'
+            : 'Stop Listening';
 
   return (
     <div className="rounded-[14px] border border-[var(--border)] bg-[var(--bg-panel)] px-5 py-5 text-center">
       <div className="flex flex-col items-center gap-3">
         <button
           type="button"
-          onClick={() =>
-            props.capturing ? props.onStopListening() : props.onStartListening()
-          }
+          onClick={onCircleClick}
+          disabled={circleDisabled && props.capturing}
           className={[
             'w-[180px] h-[180px] rounded-full border-[2.5px] flex flex-col items-center justify-center gap-1.5 p-4',
             ringClass,
+            circleDisabled && props.capturing ? 'opacity-80' : '',
           ].join(' ')}
           data-catch-state={circleState}
-          aria-label={props.capturing ? 'Stop Listening' : 'Start Listening'}
+          data-catch-action={
+            !props.capturing
+              ? 'start'
+              : waitingAtShop
+                ? 'at-shop'
+                : readyToMove
+                  ? 'start-move'
+                  : readyToArm
+                    ? 'arm-multi'
+                    : circleState === 'moving'
+                      ? 'moving'
+                      : 'stop'
+          }
+          aria-label={ariaLabel}
         >
           <span className={['text-[17px] font-semibold tracking-tight', titleClass].join(' ')}>
             {label}
@@ -125,39 +200,29 @@ export function ListenCircle(props: {
 
         {props.capturing && (
           <div className="flex flex-wrap justify-center gap-2">
-            {props.onAtShop && (
+            {props.onAtShop && props.atShop && (
               <button
                 type="button"
                 disabled={props.calibrating || props.recordingMove || props.multiArmed}
                 onClick={props.onAtShop}
-                className={[
-                  'rounded px-3 py-1.5 text-[11px] font-semibold border',
-                  props.atShop
-                    ? 'bg-[var(--ok)]/20 border-[var(--ok)] text-[var(--ok)]'
-                    : 'bg-[var(--accent)] text-[#041412] border-transparent',
-                ].join(' ')}
+                className="rounded px-3 py-1.5 text-[11px] font-semibold border bg-[var(--ok)]/20 border-[var(--ok)] text-[var(--ok)]"
               >
-                {props.calibrating
-                  ? 'At Shop…'
-                  : props.atShop
-                    ? '✓ At Shop'
-                    : 'At Shop'}
+                {props.calibrating ? 'At Shop…' : '✓ At Shop'}
               </button>
             )}
             {props.multiMode ? (
               <>
                 {!props.multiArmed ? (
-                  <button
-                    type="button"
-                    disabled={!props.atShop || props.calibrating}
-                    title={
-                      props.atShop ? 'Arm continuous multi-move scan' : 'Click At Shop first'
-                    }
-                    onClick={props.onArmMulti}
-                    className="rounded px-3 py-1.5 text-[11px] font-semibold bg-[var(--accent)] text-[#041412] disabled:opacity-50"
-                  >
-                    Arm Multi
-                  </button>
+                  props.atShop ? null : (
+                    <button
+                      type="button"
+                      disabled
+                      title="Click At Shop first"
+                      className="rounded px-3 py-1.5 text-[11px] font-semibold bg-[var(--accent)] text-[#041412] disabled:opacity-50"
+                    >
+                      Arm Multi
+                    </button>
+                  )
                 ) : (
                   <>
                     <button
@@ -177,34 +242,24 @@ export function ListenCircle(props: {
                   </>
                 )}
               </>
-            ) : !props.recordingMove ? (
-              <button
-                type="button"
-                disabled={props.calibrating || !props.atShop}
-                title={
-                  props.atShop
-                    ? 'Start buffering while you drag cargo'
-                    : 'Click At Shop first'
-                }
-                onClick={props.onStartMove}
-                className={[
-                  'rounded px-3 py-1.5 text-[11px] font-semibold border',
-                  props.atShop
-                    ? 'bg-[var(--mythic)] text-white border-transparent catch-pulse-red-btn'
-                    : 'border-[var(--border)] text-[var(--muted)] opacity-50',
-                ].join(' ')}
-              >
-                Start Moving Item
-              </button>
-            ) : (
+            ) : props.recordingMove ? (
               <button
                 type="button"
                 onClick={props.onStopMatch}
                 className="rounded px-3 py-1.5 text-[11px] font-semibold bg-[#3a1f24] text-[#ffb4bc] border border-[#5c2a33]"
+                data-stop-match
               >
                 ■ Stop & Match
               </button>
-            )}
+            ) : null}
+            <button
+              type="button"
+              onClick={props.onStopListening}
+              className="rounded px-3 py-1.5 text-[11px] border border-[var(--border)] text-[var(--muted)] hover:text-[var(--text)]"
+              data-stop-listening
+            >
+              Stop Listening
+            </button>
           </div>
         )}
       </div>

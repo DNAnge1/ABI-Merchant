@@ -36,8 +36,11 @@ export function SoundBoard(props: {
         <h2 className="m-0 text-xs font-semibold uppercase tracking-wider text-[var(--muted)]">
           Sound board ({props.sounds.length})
         </h2>
-        <span className="text-[10px] text-[var(--muted)]">Manual fallback · audition only</span>
+        <span className="text-[10px] text-[var(--muted)]">Pickup audition only</span>
       </div>
+      <p className="m-0 mt-1 text-[10px] text-[var(--muted)] leading-snug">
+        Match the pickup you hear when you drag cargo.
+      </p>
       {playHint && (
         <p className="m-0 mt-1 text-[10px] text-[var(--warn)] break-all">{playHint}</p>
       )}
@@ -69,16 +72,10 @@ export function SoundBoard(props: {
               <button
                 type="button"
                 className="rounded px-2 py-0.5 text-[10px] border border-[var(--border)] text-[var(--muted)] hover:text-[var(--text)] hover:border-[var(--accent-dim)]"
-                onClick={() => audition(s.pickupFile, `Pick #${s.soundId}`)}
+                onClick={() => audition(s.pickupFile, `Pickup #${s.soundId}`)}
+                data-audition-pickup={s.soundId}
               >
                 Pick up
-              </button>
-              <button
-                type="button"
-                className="rounded px-2 py-0.5 text-[10px] border border-[var(--border)] text-[var(--muted)] hover:text-[var(--text)] hover:border-[var(--accent-dim)]"
-                onClick={() => audition(s.dropFile, `Drop #${s.soundId}`)}
-              >
-                Drop
               </button>
               <span className="min-w-0 flex-1 truncate text-[10px] text-[var(--muted)]">
                 {s.itemNames.slice(0, 3).join(' · ')}

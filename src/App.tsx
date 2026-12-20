@@ -26,6 +26,8 @@ import { ListenCircle } from './components/ListenCircle';
 import { LatestLockFeed } from './components/LatestLockFeed';
 import { RaidContextBar } from './components/RaidContextBar';
 import { RecommendedAudioButton } from './components/RecommendedAudioSettings';
+import { ShareAudioCard } from './components/ShareAudioCard';
+import { MapModePrompt } from './components/MapModePrompt';
 import {
   TroubleshootingPage,
   type TroubleSection,
@@ -106,6 +108,16 @@ import {
 import { alertForMatch } from './utils/soundAlerts';
 import { openDocumentPiP, renderPipContent, type PipHandle } from './utils/pipOverlay';
 import { type SensitivityLevel } from './utils/sensitivity';
+import {
+  readLastMapModeId,
+  readListenAdvancedOpen,
+  readMapModeAcknowledged,
+  readShareAudioCardDismissed,
+  writeLastMapModeId,
+  writeListenAdvancedOpen,
+  writeMapModeAcknowledged,
+  writeShareAudioCardDismissed,
+} from './utils/uiPrefs';
 import {
   applyLiveConsensus,
   buildBestGuessPool,
@@ -197,7 +209,23 @@ export default function App() {
   const [cargoPrice, setCargoPrice] = useState<number | ''>('');
   /** Catch HUD price pills — coarse buckets (Any / <50k / 100k / 200k / >200k). */
   const [cargoPriceBucket, setCargoPriceBucket] = useState<CargoPriceBucket>('');
-  const [mapModeId, setMapModeId] = useState('');
+  const [mapModeId, setMapModeId] = useState(() => {
+    const saved = readLastMapModeId();
+    return mapModes.some((m) => m.id === saved) ? saved : '';
+  });
+  const [mapModeAcknowledged, setMapModeAcknowledged] = useState(
+    () => readMapModeAcknowledged() || Boolean(readLastMapModeId()),
+  );
+  const [shareAudioCardDismissed, setShareAudioCardDismissed] = useState(() =>
+    readShareAudioCardDismissed(),
+  );
+  const [listenAdvancedOpen, setListenAdvancedOpen] = useState(
+    () =>
+      readListenAdvancedOpen() ||
+      readCalibrationDebugPref() ||
+      readTroubleshootModePref(),
+  );
+  const [mapPromptNudge, setMapPromptNudge] = useState(false);
   const [errorModalOpen, setErrorModalOpen] = useState(false);
   const [noiseFloor, setNoiseFloor] = useState(0.2);
   /** Default Med; mic/loopback applies one notch stricter inside the matcher. */
@@ -1846,6 +1874,10 @@ export default function App() {
   }
 
   async function startCapture() {
+    if (shellScreen === 'listen' && !mapModeAcknowledged) {
+      setMapPromptNudge(true);
+      return;
+    }
     const browser = detectBrowser();
     if (!browser.autoCaptureSupported) {
       setVerifyOpen(true);
@@ -2340,6 +2372,30 @@ export default function App() {
     if (!on) setCalibrationPanelOpen(false);
   }
 
+  function applyMapModeId(id: string, acknowledged = true) {
+    const next = id && mapModes.some((m) => m.id === id) ? id : '';
+    setMapModeId(next);
+    writeLastMapModeId(next);
+    if (acknowledged) {
+      setMapModeAcknowledged(true);
+      writeMapModeAcknowledged(true);
+      setMapPromptNudge(false);
+      setShopToast((prev) =>
+        prev && /Set map so Red Chance matches this raid/i.test(prev) ? null : prev,
+      );
+    }
+  }
+
+  function dismissShareAudioCard() {
+    setShareAudioCardDismissed(true);
+    writeShareAudioCardDismissed(true);
+  }
+
+  function setListenAdvancedPref(open: boolean) {
+    setListenAdvancedOpen(open);
+    writeListenAdvancedOpen(open);
+  }
+
   function setTroubleshootModePref(on: boolean) {
     setTroubleshootMode(on);
     writeTroubleshootModePref(on);
@@ -2422,6 +2478,7 @@ export default function App() {
     setSelectedSizes([]);
     setShopToast(null);
     setShopToastSticky(false);
+    setMapPromptNudge(false);
   }
 
   function openTroubleshooting(section: TroubleSection = 'overview') {
@@ -2712,7 +2769,7 @@ export default function App() {
             items={items}
             onBack={() => setShellScreen(poolsReturn)}
             onUseInScan={(id) => {
-              setMapModeId(id);
+              applyMapModeId(id);
               if (monitorSetup) {
                 setMode('automatic');
                 setShellScreen('listen');
@@ -2789,6 +2846,20 @@ export default function App() {
               )}
             </div>
 
+            {!mapModeAcknowledged && (
+              <MapModePrompt
+                mapModes={mapModes}
+                mapModeId={mapModeId}
+                nudge={mapPromptNudge}
+                onPick={(id) => applyMapModeId(id)}
+                onSkipAny={() => applyMapModeId('')}
+              />
+            )}
+
+            {!shareAudioCardDismissed && (
+              <ShareAudioCard onDismiss={dismissShareAudioCard} />
+            )}
+
             {/* Circle stays put — results move below, never push the circle down */}
             <ListenCircle
               capturing={capturing}
@@ -2836,6 +2907,25 @@ export default function App() {
                 setMissOpen(true);
               }}
             />
+
+            {/* Map/Mode for EV/red — not sticky; sits with default Listen chrome, never over the circle */}
+            {mapModeAcknowledged && (
+              <RaidContextBar
+                mapModeOnly
+                mapModes={mapModes}
+                cargoTypes={merchantData.cargoTypes}
+                cargoPrices={merchantData.cargoPrices}
+                mapModeId={mapModeId}
+                cargoType={cargoType}
+                cargoPrice={cargoPrice}
+                onOpenPools={openPools}
+                onChange={(patch) => {
+                  if (patch.mapModeId !== undefined) applyMapModeId(patch.mapModeId);
+                  if (patch.cargoType !== undefined) setCargoType(patch.cargoType);
+                  if (patch.cargoPrice !== undefined) setCargoPrice(patch.cargoPrice);
+                }}
+              />
+            )}
 
             {((status === 'error' || suggestMicFallback) && !verifyOpen) || activeError ? (
               <SessionErrorChip
@@ -3036,92 +3126,98 @@ export default function App() {
                   ? multiMode
                     ? 'At Shop → Arm Multi → drag cargo 3×. Live results appear below the circle.'
                     : 'At Shop → Start Moving Item. Live narrowing updates below (sticky Group ID).'
-                  : 'Start Listening at the Field Merchant shop, then At Shop when ready.'}
+                  : 'Start Listening, then tap At Shop on the circle when you reach the merchant.'}
               </div>
             )}
 
-            {/* Map/Mode for EV/red — not sticky; sits below live chrome so it never clips Match Confidence */}
-            <RaidContextBar
-              mapModeOnly
-              mapModes={mapModes}
-              cargoTypes={merchantData.cargoTypes}
-              cargoPrices={merchantData.cargoPrices}
-              mapModeId={mapModeId}
-              cargoType={cargoType}
-              cargoPrice={cargoPrice}
-              onOpenPools={openPools}
-              onChange={(patch) => {
-                if (patch.mapModeId !== undefined) setMapModeId(patch.mapModeId);
-                if (patch.cargoType !== undefined) setCargoType(patch.cargoType);
-                if (patch.cargoPrice !== undefined) setCargoPrice(patch.cargoPrice);
+            <details
+              className="rounded-lg border border-[var(--border)] bg-[var(--bg-panel)] px-3 py-2"
+              open={listenAdvancedOpen}
+              onToggle={(e) => {
+                const next = (e.currentTarget as HTMLDetailsElement).open;
+                if (next !== listenAdvancedOpen) setListenAdvancedPref(next);
               }}
-            />
+              data-listen-advanced
+            >
+              <summary className="cursor-pointer text-[12px] font-semibold text-[var(--muted)]">
+                Advanced
+              </summary>
+              <div className="mt-2 flex flex-col gap-2.5">
+                <div className="flex flex-wrap items-center gap-3">
+                  {!calibrationDebug ? (
+                    <button
+                      type="button"
+                      onClick={() => setCalibrationDebugPref(true)}
+                      className="self-start text-[11px] text-[var(--muted)] underline-offset-2 hover:underline hover:text-[var(--accent)]"
+                    >
+                      Advanced · live onset log
+                    </button>
+                  ) : (
+                    <button
+                      type="button"
+                      onClick={() => setCalibrationDebugPref(false)}
+                      className="self-start text-[11px] text-[var(--muted)] underline-offset-2 hover:underline hover:text-[var(--accent)]"
+                    >
+                      Hide live onset log
+                    </button>
+                  )}
+                  <label
+                    className="flex items-center gap-1.5 text-[11px] text-[var(--muted)] cursor-pointer"
+                    data-troubleshoot-toggle
+                    title="Dry-run field testing: best-guess HUD + continuous session WAV. Not the default player path."
+                  >
+                    <input
+                      type="checkbox"
+                      checked={troubleshootMode}
+                      onChange={(e) => setTroubleshootModePref(e.target.checked)}
+                      className="accent-[var(--warn)]"
+                    />
+                    <span className={troubleshootMode ? 'text-[var(--warn)] font-semibold' : undefined}>
+                      Troubleshoot mode
+                    </span>
+                  </label>
+                </div>
 
-            {calibrationDebug && (
-              <CalibrationDebugPanel
-                open={calibrationPanelOpen}
-                onOpenChange={setCalibrationPanelOpen}
-                soundIds={ALL_SOUND_IDS}
-                expectedId={expectedSoundId}
-                onExpectedId={setExpectedSoundId}
-                events={confusionEvents}
-                summary={confusionSummary}
-                sessionId={sessionId}
-                fingerprints={fingerprints}
-                listening={recordingMove || status === 'listening' || status === 'capturing'}
-                loggingActive={recordingMove}
-                clipBlobs={confusionClips}
-                autoSave={calibrationAutoSave}
-                autoSaveStatus={autoSaveStatus}
-                onAutoSaveChange={(on) => {
-                  setCalibrationAutoSave(on);
-                  writeCalibrationAutoSavePref(on);
-                  setAutoSaveStatus('idle');
-                }}
-                onClear={() => {
-                  setConfusionEvents([]);
-                  setConfusionClips({});
-                  lastLoggedOnsetRef.current = null;
-                }}
-              />
-            )}
+                {calibrationDebug && (
+                  <CalibrationDebugPanel
+                    open={calibrationPanelOpen}
+                    onOpenChange={setCalibrationPanelOpen}
+                    soundIds={ALL_SOUND_IDS}
+                    expectedId={expectedSoundId}
+                    onExpectedId={setExpectedSoundId}
+                    events={confusionEvents}
+                    summary={confusionSummary}
+                    sessionId={sessionId}
+                    fingerprints={fingerprints}
+                    listening={recordingMove || status === 'listening' || status === 'capturing'}
+                    loggingActive={recordingMove}
+                    clipBlobs={confusionClips}
+                    autoSave={calibrationAutoSave}
+                    autoSaveStatus={autoSaveStatus}
+                    onAutoSaveChange={(on) => {
+                      setCalibrationAutoSave(on);
+                      writeCalibrationAutoSavePref(on);
+                      setAutoSaveStatus('idle');
+                    }}
+                    onClear={() => {
+                      setConfusionEvents([]);
+                      setConfusionClips({});
+                      lastLoggedOnsetRef.current = null;
+                    }}
+                  />
+                )}
 
-            <div className="flex flex-wrap items-center gap-3">
-              {!calibrationDebug && (
-                <button
-                  type="button"
-                  onClick={() => setCalibrationDebugPref(true)}
-                  className="self-start text-[11px] text-[var(--muted)] underline-offset-2 hover:underline hover:text-[var(--accent)]"
-                >
-                  Advanced · live onset log
-                </button>
-              )}
-              <label
-                className="flex items-center gap-1.5 text-[11px] text-[var(--muted)] cursor-pointer"
-                data-troubleshoot-toggle
-                title="Dry-run field testing: best-guess HUD + continuous session WAV. Not the default player path."
-              >
-                <input
-                  type="checkbox"
-                  checked={troubleshootMode}
-                  onChange={(e) => setTroubleshootModePref(e.target.checked)}
-                  className="accent-[var(--warn)]"
+                <AccuracyPanel
+                  collapsedBar
+                  stats={stats}
+                  onExport={() => downloadCalibrationJson(sessionId)}
+                  onClear={() => {
+                    clearCalibrationEvents();
+                    setStatsTick((n) => n + 1);
+                  }}
                 />
-                <span className={troubleshootMode ? 'text-[var(--warn)] font-semibold' : undefined}>
-                  Troubleshoot mode
-                </span>
-              </label>
-            </div>
-
-            <AccuracyPanel
-              collapsedBar
-              stats={stats}
-              onExport={() => downloadCalibrationJson(sessionId)}
-              onClear={() => {
-                clearCalibrationEvents();
-                setStatsTick((n) => n + 1);
-              }}
-            />
+              </div>
+            </details>
           </div>
         )}
 
@@ -3130,8 +3226,8 @@ export default function App() {
             <div className="space-y-1">
               <h2 className="m-0 text-2xl font-medium tracking-tight">Manual Setup</h2>
               <p className="m-0 text-sm text-[var(--muted)]">
-                Filters + sound board — audition pickup IDs by hand. For live raids use Start Scan
-                (Automatic).
+                Filters + sound board — match the pickup you hear when you drag cargo. For live
+                raids use Start Scan (Automatic).
               </p>
             </div>
             <RaidContextBar
@@ -3143,7 +3239,7 @@ export default function App() {
               cargoPrice={cargoPrice}
               onOpenPools={openPools}
               onChange={(patch) => {
-                if (patch.mapModeId !== undefined) setMapModeId(patch.mapModeId);
+                if (patch.mapModeId !== undefined) applyMapModeId(patch.mapModeId);
                 if (patch.cargoType !== undefined) setCargoType(patch.cargoType);
                 if (patch.cargoPrice !== undefined) setCargoPrice(patch.cargoPrice);
               }}
@@ -3165,7 +3261,7 @@ export default function App() {
                     if (patch.size !== undefined) setSize(patch.size);
                     if (patch.cargoType !== undefined) setCargoType(patch.cargoType);
                     if (patch.cargoPrice !== undefined) setCargoPrice(patch.cargoPrice);
-                    if (patch.mapModeId !== undefined) setMapModeId(patch.mapModeId);
+                    if (patch.mapModeId !== undefined) applyMapModeId(patch.mapModeId);
                     if (patch.noiseFloor !== undefined) setNoiseFloor(patch.noiseFloor);
                   }}
                 />

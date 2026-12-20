@@ -7,6 +7,62 @@ export interface BrowserInfo {
   autoCaptureSupported: boolean;
 }
 
+export type OsKind = 'windows' | 'mac' | 'linux' | 'other';
+
+export interface OsInfo {
+  kind: OsKind;
+  label: string;
+}
+
+/** Player-facing browser choices on Troubleshooting (detected browser is the default). */
+export const TROUBLE_BROWSER_CHOICES: { kind: BrowserKind; label: string }[] = [
+  { kind: 'chrome', label: 'Chrome' },
+  { kind: 'edge', label: 'Edge' },
+  { kind: 'brave', label: 'Brave' },
+  { kind: 'firefox', label: 'Firefox' },
+  { kind: 'safari', label: 'Safari' },
+];
+
+export const TROUBLE_OS_CHOICES: { kind: OsKind; label: string }[] = [
+  { kind: 'windows', label: 'Windows' },
+  { kind: 'mac', label: 'macOS' },
+  { kind: 'linux', label: 'Linux' },
+];
+
+export function browserInfoForKind(kind: BrowserKind): BrowserInfo {
+  switch (kind) {
+    case 'chrome':
+      return { kind, label: 'Google Chrome', autoCaptureSupported: true };
+    case 'edge':
+      return { kind, label: 'Microsoft Edge', autoCaptureSupported: true };
+    case 'brave':
+      return { kind, label: 'Brave', autoCaptureSupported: true };
+    case 'chromium':
+      return { kind, label: 'Chromium', autoCaptureSupported: true };
+    case 'firefox':
+      return { kind, label: 'Firefox', autoCaptureSupported: false };
+    case 'safari':
+      return { kind, label: 'Safari', autoCaptureSupported: false };
+    default:
+      return { kind: 'other', label: 'This browser', autoCaptureSupported: false };
+  }
+}
+
+export function detectOs(
+  ua = typeof navigator !== 'undefined' ? navigator.userAgent : '',
+  platform = typeof navigator !== 'undefined' ? navigator.platform : '',
+): OsInfo {
+  const hay = `${ua} ${platform}`;
+  if (/Windows|Win32|Win64/i.test(hay)) return { kind: 'windows', label: 'Windows' };
+  if (/Mac OS|Macintosh|MacIntel/i.test(hay) && !/iPhone|iPad|iPod/i.test(hay)) {
+    return { kind: 'mac', label: 'macOS' };
+  }
+  if (/Linux|X11|CrOS/i.test(hay) && !/Android/i.test(hay)) {
+    return { kind: 'linux', label: 'Linux' };
+  }
+  return { kind: 'other', label: 'This device' };
+}
+
 export function detectBrowser(ua = typeof navigator !== 'undefined' ? navigator.userAgent : ''): BrowserInfo {
   const nav = typeof navigator !== 'undefined' ? (navigator as Navigator & { brave?: { isBrave?: unknown } }) : null;
   if (nav?.brave || /Brave/i.test(ua)) {

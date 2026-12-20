@@ -26,7 +26,7 @@ const ITEMS = [
 
 function TipsBody() {
   return (
-    <ul className="m-0 p-0 list-none grid gap-2 sm:grid-cols-2">
+    <ul className="m-0 p-0 list-none grid gap-2">
       {ITEMS.map((it) => (
         <li key={it.title} className="min-w-0">
           <div className="text-[12px] font-semibold text-[var(--accent)]">{it.title}</div>

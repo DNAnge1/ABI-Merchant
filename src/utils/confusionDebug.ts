@@ -116,6 +116,7 @@ export type ConfusionDebugExport = {
   schemaVersion: typeof MISS_REPORT_SCHEMA_VERSION;
   exportedAt: string;
   sessionId: string;
+  appVersion: string;
   expectedId: number | null;
   events: MissReportJsonRow[];
   confusionSummary: ConfusionPairSummary[];
@@ -317,6 +318,7 @@ export function exportConfusionDebugJson(
     schemaVersion: MISS_REPORT_SCHEMA_VERSION,
     exportedAt: new Date().toISOString(),
     sessionId,
+    appVersion: typeof __APP_VERSION__ === 'string' ? __APP_VERSION__ : 'unknown',
     expectedId,
     events: events.map((e) => {
       const uploaded = toMissReportForUpload(e);

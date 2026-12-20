@@ -1,7 +1,9 @@
 /**
- * First Listen visit: compact Chrome share-audio teaching.
- * Pickup drag only — Field Merchant plays pickup when cargo moves.
+ * Chrome share-audio teaching. Pickup drag only — Field Merchant plays pickup
+ * when cargo moves. Listen opens this from the yellow Guide button.
  */
+
+import { useEffect } from 'react';
 
 const STEPS = [
   { n: '1', title: 'Window tab', body: 'In the Chrome share dialog, open Window — not Entire screen.' },
@@ -9,7 +11,7 @@ const STEPS = [
   { n: '3', title: 'Share audio on', body: 'Turn Share audio on, then Share. Pickup drag is what we match.' },
 ] as const;
 
-export function ShareAudioCard(props: { onDismiss: () => void }) {
+export function ShareAudioCard(props: { onDismiss?: () => void }) {
   return (
     <section
       className="rounded-xl border border-[var(--accent)]/40 bg-[var(--bg-panel)] px-3.5 py-3"
@@ -24,14 +26,16 @@ export function ShareAudioCard(props: { onDismiss: () => void }) {
             Chrome will ask which window to share. Match the pickup you hear when you drag cargo.
           </p>
         </div>
-        <button
-          type="button"
-          onClick={props.onDismiss}
-          className="shrink-0 rounded px-2 py-1 text-[11px] text-[var(--muted)] border border-[var(--border)] hover:text-[var(--text)]"
-          data-share-audio-dismiss
-        >
-          Don’t show again
-        </button>
+        {props.onDismiss && (
+          <button
+            type="button"
+            onClick={props.onDismiss}
+            className="shrink-0 rounded px-2 py-1 text-[11px] text-[var(--muted)] border border-[var(--border)] hover:text-[var(--text)]"
+            data-share-audio-dismiss
+          >
+            Close
+          </button>
+        )}
       </div>
 
       <ol className="m-0 mt-2.5 p-0 list-none grid gap-2 sm:grid-cols-3">
@@ -58,6 +62,53 @@ export function ShareAudioCard(props: { onDismiss: () => void }) {
         </p>
       </div>
     </section>
+  );
+}
+
+export function ListenGuideButton(props: { onOpen: () => void }) {
+  return (
+    <button
+      type="button"
+      onClick={props.onOpen}
+      className="self-start rounded-lg px-3.5 py-2 text-[13px] font-semibold bg-[var(--warn)] text-[#1a1404] hover:brightness-110"
+      data-listen-guide-button
+    >
+      Guide
+    </button>
+  );
+}
+
+export function ListenGuideOverlay(props: { open: boolean; onClose: () => void }) {
+  const { open, onClose } = props;
+  useEffect(() => {
+    if (!open) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') onClose();
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [open, onClose]);
+
+  if (!open) return null;
+
+  return (
+    <div
+      className="fixed inset-0 z-50 flex items-end sm:items-center justify-center p-3 sm:p-6"
+      role="dialog"
+      aria-modal="true"
+      aria-label="Share game audio guide"
+      data-listen-guide-overlay
+    >
+      <button
+        type="button"
+        className="absolute inset-0 bg-black/65 border-none cursor-pointer"
+        aria-label="Close"
+        onClick={onClose}
+      />
+      <div className="relative w-full max-w-lg">
+        <ShareAudioCard onDismiss={onClose} />
+      </div>
+    </div>
   );
 }
 

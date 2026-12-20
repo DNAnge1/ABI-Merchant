@@ -25,8 +25,7 @@ import { StepRow, type WizardStep } from './components/StepRow';
 import { ListenCircle } from './components/ListenCircle';
 import { LatestLockFeed } from './components/LatestLockFeed';
 import { RaidContextBar } from './components/RaidContextBar';
-import { RecommendedAudioButton } from './components/RecommendedAudioSettings';
-import { ShareAudioCard } from './components/ShareAudioCard';
+import { ListenGuideButton, ListenGuideOverlay } from './components/ShareAudioCard';
 import { MapModePrompt } from './components/MapModePrompt';
 import {
   TroubleshootingPage,
@@ -112,11 +111,9 @@ import {
   readLastMapModeId,
   readListenAdvancedOpen,
   readMapModeAcknowledged,
-  readShareAudioCardDismissed,
   writeLastMapModeId,
   writeListenAdvancedOpen,
   writeMapModeAcknowledged,
-  writeShareAudioCardDismissed,
 } from './utils/uiPrefs';
 import {
   applyLiveConsensus,
@@ -216,9 +213,7 @@ export default function App() {
   const [mapModeAcknowledged, setMapModeAcknowledged] = useState(
     () => readMapModeAcknowledged() || Boolean(readLastMapModeId()),
   );
-  const [shareAudioCardDismissed, setShareAudioCardDismissed] = useState(() =>
-    readShareAudioCardDismissed(),
-  );
+  const [listenGuideOpen, setListenGuideOpen] = useState(false);
   const [listenAdvancedOpen, setListenAdvancedOpen] = useState(
     () =>
       readListenAdvancedOpen() ||
@@ -1284,6 +1279,13 @@ export default function App() {
     const id = window.setInterval(tick, 1000);
     return () => window.clearInterval(id);
   }, [troubleshootMode, capturing, recordingMove]);
+
+  useEffect(() => {
+    const root = document.documentElement;
+    if (troubleshootMode) root.classList.add('troubleshoot-theme');
+    else root.classList.remove('troubleshoot-theme');
+    return () => root.classList.remove('troubleshoot-theme');
+  }, [troubleshootMode]);
 
   // Optional UI demos: ?demo=lock | ?demo=grid | ?demo=stats | ?demo=shop | ?demo=shop-record
   useEffect(() => {
@@ -2386,11 +2388,6 @@ export default function App() {
     }
   }
 
-  function dismissShareAudioCard() {
-    setShareAudioCardDismissed(true);
-    writeShareAudioCardDismissed(true);
-  }
-
   function setListenAdvancedPref(open: boolean) {
     setListenAdvancedOpen(open);
     writeListenAdvancedOpen(open);
@@ -2401,12 +2398,17 @@ export default function App() {
     writeTroubleshootModePref(on);
     matcherRef.current?.setTroubleshootMode(on);
     if (on) {
+      setListenAdvancedOpen(true);
+      writeListenAdvancedOpen(true);
       setShopToast(
         'Troubleshoot on — best-guess HUD always; session WAV kept across soft stop / Next item.',
       );
     } else {
       setSessionWavMs(0);
       setTroubleshootDebugLine(null);
+      setShopToast((prev) =>
+        prev && /Troubleshoot on/i.test(prev) ? null : prev,
+      );
     }
   }
 
@@ -2678,7 +2680,10 @@ export default function App() {
     hasAudioError;
 
   return (
-    <div className="min-h-full flex flex-col">
+    <div
+      className="min-h-full flex flex-col"
+      data-troubleshoot-theme={troubleshootMode ? '1' : undefined}
+    >
       {showChrome && (
         <ChromeBar
           mode={mode}
@@ -2856,9 +2861,13 @@ export default function App() {
               />
             )}
 
-            {!shareAudioCardDismissed && (
-              <ShareAudioCard onDismiss={dismissShareAudioCard} />
-            )}
+            <div className="flex flex-wrap items-center gap-2">
+              <ListenGuideButton onOpen={() => setListenGuideOpen(true)} />
+            </div>
+            <ListenGuideOverlay
+              open={listenGuideOpen}
+              onClose={() => setListenGuideOpen(false)}
+            />
 
             {/* Circle stays put — results move below, never push the circle down */}
             <ListenCircle
@@ -2880,8 +2889,6 @@ export default function App() {
               onArmMulti={() => void handleArmMulti()}
               onStopMulti={() => void handleStopMulti()}
             />
-
-            <RecommendedAudioButton />
 
             <BurstCaptureControls
               captureUrl={burstCaptureUrl}
@@ -2963,7 +2970,7 @@ export default function App() {
               onFixInfra={() => openTroubleshooting('windows')}
             />
 
-            {shopToast && (
+            {shopToast && (troubleshootMode || !/Troubleshoot on/i.test(shopToast)) && (
               <div
                 role="status"
                 className={[
@@ -3161,21 +3168,40 @@ export default function App() {
                       Hide live onset log
                     </button>
                   )}
-                  <label
-                    className="flex items-center gap-1.5 text-[11px] text-[var(--muted)] cursor-pointer"
+                  <button
+                    type="button"
+                    role="switch"
+                    aria-checked={troubleshootMode}
+                    onClick={() => setTroubleshootModePref(!troubleshootMode)}
+                    className={[
+                      'flex items-center gap-3 rounded-lg border px-3 py-2.5 min-h-[44px] text-left',
+                      troubleshootMode
+                        ? 'border-[var(--warn)] bg-[var(--warn)]/20 text-[var(--warn)]'
+                        : 'border-[var(--border)] bg-[var(--bg-elevated)] text-[var(--text)] hover:border-[var(--warn)]',
+                    ].join(' ')}
                     data-troubleshoot-toggle
-                    title="Dry-run field testing: best-guess HUD + continuous session WAV. Not the default player path."
+                    title="Dry-run field testing: best-guess HUD + continuous session WAV. Off unless you turn it on."
                   >
-                    <input
-                      type="checkbox"
-                      checked={troubleshootMode}
-                      onChange={(e) => setTroubleshootModePref(e.target.checked)}
-                      className="accent-[var(--warn)]"
-                    />
-                    <span className={troubleshootMode ? 'text-[var(--warn)] font-semibold' : undefined}>
-                      Troubleshoot mode
+                    <span
+                      className={[
+                        'relative inline-flex h-6 w-11 shrink-0 rounded-full border',
+                        troubleshootMode
+                          ? 'border-[var(--warn)] bg-[var(--warn)]'
+                          : 'border-[var(--border)] bg-[var(--bg)]',
+                      ].join(' ')}
+                      aria-hidden="true"
+                    >
+                      <span
+                        className={[
+                          'absolute top-0.5 h-5 w-5 rounded-full bg-[var(--text)] transition-transform',
+                          troubleshootMode ? 'translate-x-5' : 'translate-x-0.5',
+                        ].join(' ')}
+                      />
                     </span>
-                  </label>
+                    <span className="text-[13px] font-semibold">
+                      Troubleshoot mode {troubleshootMode ? 'On' : 'Off'}
+                    </span>
+                  </button>
                 </div>
 
                 {calibrationDebug && (

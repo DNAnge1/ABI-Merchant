@@ -417,7 +417,7 @@ export function guessSizeFromFrame(input: FrameSizeGuessInput): SizeGuess {
     size,
     rotationAlt: rotationAlt(size),
     confidence,
-    reason: `Guessed ${size.replace('x', '×')} from the pickup frame. Suggestion only — size stays Any until you apply it.`,
+    reason: `Guessed ${size} from the pickup frame. Size stays Any.`,
     cursorX: cursor.x,
     cursorY: cursor.y,
     cellPx: cell,

@@ -76,7 +76,7 @@ const SETTINGS: SettingDef[] = [
     id: 'sizeScan',
     label: 'Size scan (under development)',
     definition:
-      'Off by default. When on, a pickup screenshot from the share video guesses item size. The guess is only a suggestion — it does not change size pills or the item pool until you apply it. Mic/loopback and black fullscreen shares skip the scan and leave size on Any.',
+      'Off by default. When on, a pickup screenshot from the share video guesses item size. The guess is shown on the result for review — it does not change size pills or the item pool. Mic/loopback and black fullscreen shares skip the scan and leave size on Any.',
   },
 ];
 

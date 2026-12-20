@@ -116,7 +116,6 @@ import {
   writeSizeScanPref,
   type SizeGuess,
 } from './utils/sizeScan';
-import { sizesInGroup } from './utils/resultProbability';
 import {
   applyLiveConsensus,
   buildBestGuessPool,
@@ -451,8 +450,7 @@ export default function App() {
         size: '2x2',
         rotationAlt: null,
         confidence: 0.7,
-        reason:
-          'Guessed 2×2 from the pickup frame. Suggestion only — size stays Any until you apply it.',
+        reason: 'Guessed 2x2 from the pickup frame. Size stays Any.',
       });
     }
   }, []);
@@ -2278,11 +2276,6 @@ export default function App() {
     }
   }
 
-  function applySizeGuess(sizeKey: string) {
-    // Player-initiated only. Guessed size never writes selectedSizes on its own.
-    setSelectedSizes([sizeKey]);
-  }
-
   function setTroubleshootModePref(on: boolean) {
     setTroubleshootMode(on);
     writeTroubleshootModePref(on);
@@ -2762,10 +2755,9 @@ export default function App() {
             <SizeScanBar
               enabled={sizeScan}
               onToggle={setSizeScanPref}
-              guess={sizeGuess}
-              groupSizes={latestLock ? sizesInGroup(latestLock.items) : []}
-              onApply={applySizeGuess}
-              onDismissGuess={() => setSizeGuess(null)}
+              skipReason={
+                sizeScan && sizeGuess?.status === 'skipped' ? sizeGuess.reason : null
+              }
             />
 
             {/* Map/Mode for EV/red — not sticky; sits with default Listen chrome, never over the circle */}
@@ -2866,6 +2858,9 @@ export default function App() {
                 cargoPriceBucket={cargoPriceBucket}
                 cargoPrices={merchantData.cargoPrices}
                 livePreview={latestLock.livePreview}
+                guessedSize={
+                  sizeScan && sizeGuess?.status === 'guess' ? sizeGuess.size : null
+                }
                 onToggleSize={toggleSize}
                 onOnlyRed={setOnlyRed}
                 onOnlyYellow={setOnlyYellow}
